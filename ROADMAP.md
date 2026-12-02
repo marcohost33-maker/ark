@@ -4,12 +4,12 @@
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.1.0 (Release-Kandidat, nicht getaggt; Basis: Origin-Freeze v1.0.5):** 4 JSON-Schemas, 15 Specs,
+- **v1.2.0 (Release-Kandidat, nicht getaggt; letzter Release v1.1.0):** 4 JSON-Schemas, 15 Specs,
   6 deterministische Python-Validatoren (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`) + Integritäts-/Release-Tools
   (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.1.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.1.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.2.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.2.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
   aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **488 passed** (lokal 2026-11-21, Windows, py3.12) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
@@ -76,7 +76,7 @@
 - [x] Bump 1.0.5 -> 1.1.0 mit dem Werkzeug selbst durchgeführt (Dogfooding).
 
 ## Offen / zu entscheiden
-- **Release 1.1.0 freigeben** (Owner): Kandidat steht (`VERSION` 1.1.0, `CHANGELOG.md` mit gemessener §3-Klassifikation MINOR und der einzigen Verdikt-Lockerung #34). Offen: Merge des Bump-PRs, Tag `v1.1.0` pushen, dann erster echter Release-Lauf mit Attestation und `gh attestation verify` inkl. Negativprobe (`docs/RELEASE_HARDENING.md` §3a).
+- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Kandidat 1.2.0 = eine Verdikt-Lockerung (SemVer-Build-Metadaten im eigenen Manifest-Pfad, Codex P2 an #44). Offen: Merge des Bump-PRs, Tag `v1.2.0`.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.
