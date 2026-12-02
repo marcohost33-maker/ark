@@ -10,6 +10,17 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.2.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR**, because of the one verdict-loosening below.
+No NEG ID, CLI flag, schema or exit code changed.
+
+**Verdict-loosening** (VERSIONING_POLICY section 3.1): inputs that failed before and pass now.
+- `release_bundle`: a release whose `VERSION` carries SemVer build metadata (`1.2.0+build.1`) could not be
+  built, pinned or verified, because the `+` in its own `artifacts/FREEZE_MANIFEST_v<VERSION>.json` was
+  refused. That one path is now accepted, by exact equality; `+` stays refused in every other member
+  (Codex P2 on #44). Affected ID: `NEG.ARCHIVE.UNSAFE_MEMBER`.
+
 ## [1.1.0] - unreleased
 
 First tagged release. Baseline: the frozen origin archive `ARK-Core_v1.0.5_freeze.zip`
@@ -96,4 +107,5 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.1.0
+Version: 1.2.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
@@ -95,10 +95,8 @@ therefore needs a consumer migration plan and owner approval.
    the changelog section in the same commit that is tagged, or leave "unreleased" and let the
    tag date stand.
 
-## 6. Current state (2026-11-20)
-No tag exists. `VERSION` is `1.1.0` as a release candidate: `CHANGELOG.md` classifies the tree
-against the frozen origin zip (SHA `3f515f30...`, commit `b746b6d`) as MINOR, measured on the
-public surface (11 NEG IDs added, none removed or renamed; CLI flags only added; no schema
-changed; default exit-code contract unchanged), with several tightenings and exactly one
-verdict-loosening (#34: a run path with a trailing separator no longer REJECTs). Releasing it
-(merging the bump and pushing the tag `v1.1.0`) is the owner's decision.
+## 6. Current state (2026-12-02)
+`v1.1.0` is tagged (commit `6019b44`, 2026-11-22) and released. `VERSION` is `1.2.0` as a release
+candidate: MINOR because of one verdict-loosening (`NEG.ARCHIVE.UNSAFE_MEMBER`, SemVer build
+metadata in the bundle's own manifest path; `CHANGELOG.md`). Releasing it (merging the bump and
+pushing the tag `v1.2.0`) is the owner's decision.

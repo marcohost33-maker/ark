@@ -330,6 +330,63 @@ def test_unsafe_member_path_is_refused(members, name):
     assert negs(archive) == [rb.NEG_UNSAFE]
 
 
+# SemVer build metadata (VERSIONING_POLICY section 1): the manifest name then holds a "+".
+def _self_consistent(version: str, extra: dict[str, bytes] | None = None) -> bytes:
+    """A complete, canonical bundle of a small tree released as ``version``."""
+    stem = rb.bundle_stem(version)
+    tree = {"LICENSE": b"text\n", "VERSION": (version + "\n").encode("ascii"), **(extra or {})}
+    manifest = {
+        "artifact": stem,
+        "files": [{"path": p, "sha256": rb.sha256_hex(d), "bytes": len(d)} for p, d in sorted(tree.items())],
+    }
+    return encode({**tree, rb.manifest_relpath(version): json.dumps(manifest).encode("utf-8")}, stem)
+
+
+@pytest.mark.parametrize("version", ["1.2.0", "1.2.0-rc.1", "1.2.0+build.1", "1.2.0-rc.1+a-b.7", "1.2.0+0"])
+def test_bundle_of_every_semver_form_verifies_and_extracts(tmp_path, version):
+    report = rb.verify_bundle_bytes(_self_consistent(version))
+    assert report.ok, report.details
+    assert report.version == version
+    root = rb.extract_bundle(report, tmp_path)
+    assert root.parent == tmp_path and (root / rb.manifest_relpath(version)).is_file()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "TOOLS/a+b.py",
+        "a+b/x.py",
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.2.json",  # manifest of another release
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json.bak",
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json/x",
+        "artifacts/FREEZE_SUMMARY_v1.2.0+build.1.md",
+        "docs/artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts/../artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts//FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts\\FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "+",
+    ],
+)
+def test_plus_is_refused_outside_the_bundles_own_manifest(path):
+    # The manifest lists the path and every digest fits: only the path rule can refuse it.
+    assert negs(_self_consistent("1.2.0+build.1", {path: b"x"})) == [rb.NEG_UNSAFE]
+
+
+@pytest.mark.parametrize(
+    "version",
+    [None, "", "1.2+a", "1.2.0+", "1.2.0+a+b", "1.2.0+a/b", "1.2.0+a/../b", "1.2.0+a\\b", "1.2.0+a b", "1.2.0+é", "1.2.0+a\n"],
+)
+def test_path_rule_opens_only_for_a_strict_semver_version(version):
+    # Called directly: the exception must not depend on the caller having checked the version.
+    assert rb.unsafe_path_reason(rb.manifest_relpath(version or "1.2.0+a"), version) is not None
+
+
+@pytest.mark.parametrize("rel", ["artifacts/FREEZE_MANIFEST_v1.2.0+a＋.json", "artifacts/FREEZE_MANIFEST_v1.2.0＋a.json"])
+def test_unicode_plus_is_not_a_plus(rel):
+    assert rb.unsafe_path_reason("artifacts/FREEZE_MANIFEST_v1.2.0+a.json", "1.2.0+a") is None  # positive control
+    assert rb.unsafe_path_reason(rel, "1.2.0+a") is not None
+
+
 @pytest.mark.parametrize("stem", ["ARK-Core_v1.0_freeze", "ARK-Core_v01.0.5_freeze", "ark", "ARK-Core_v1.0.5٠_freeze"])
 def test_top_level_directory_must_name_a_strict_semver_release(stem):
     try:
