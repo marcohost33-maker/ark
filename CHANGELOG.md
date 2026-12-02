@@ -29,8 +29,15 @@ No NEG ID, CLI flag, schema or exit code changed.
   only if the bump wrote it or started the tool step that writes it; any other is kept and reported as
   `ROLLBACK INCOMPLETE` (GPT-6 R5 NR-ARK-R5-001, still present at `main` 2834a28; red before, green
   after). Release tooling only: no validator, NEG ID, CLI flag, schema or exit code changed.
+- `version_bump`: the fix above still decided "absent before" once, before the first write. A new manifest
+  or bundle pin of unknown origin that appeared after that look was overwritten without a word, and a
+  later failure deleted it and reported a full restore. Both paths are now created exclusively: a path
+  that is already taken stops the bump and the file is kept (red at `main` 6f067d5, green after).
+- `version_bump`: the rewrite of a lockstep line replaced every occurrence of the old version, so another
+  number starting with it changed too (`ruff 0.15.18` became `0.16.08` for 0.15.1 -> 0.16.0). Now only the
+  first occurrence, the version itself. Both: release tooling only.
 
-## [1.1.0] - unreleased
+## [1.1.0] - 2026-11-22
 
 First tagged release. Baseline: the frozen origin archive `ARK-Core_v1.0.5_freeze.zip`
 (SHA-256 `3f515f30…`, `SOURCES.md`), imported as commit `b746b6d`; 1.0.5 itself was never tagged.

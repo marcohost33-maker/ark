@@ -261,3 +261,84 @@ def test_rollback_still_removes_the_pin_its_own_pin_step_wrote(tmp_path, monkeyp
         version_bump.bump(repo, new)
     assert not (repo / "artifacts" / f"RELEASE_BUNDLE_v{new}.sha256").exists()
     assert _snapshot(repo) == before
+
+
+# ---- Follow-up to NR-ARK-R5-001 (2026-12-02, red at main 6f067d5) ---- #
+# "Absent before" was decided once, before the first write. A file of unknown origin that
+# appeared between that look and the bump's own write counted as the bump's: it was
+# overwritten without a word, and a later failure deleted it and reported a full restore.
+# Creating such a path must be exclusive, so a write that finds it taken refuses.
+
+FOREIGN = b"someone else's file\n"
+
+
+@pytest.mark.parametrize("fail_pin_step", [False, True])
+def test_pin_that_appears_before_the_pin_step_is_never_taken_over(tmp_path, monkeypatch, fail_pin_step):
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    pin = f"artifacts/RELEASE_BUNDLE_v{new}.sha256"
+    real = version_bump._run_tool
+
+    def tool(root, *args):
+        if fail_pin_step and args == ("release_bundle.py", "--pin"):
+            raise version_bump.BumpError("pin step failed")
+        real(root, *args)
+        if args == ("freeze_manifest.py", "--regenerate"):  # the step itself succeeds
+            (repo / pin).write_bytes(FOREIGN)
+
+    monkeypatch.setattr(version_bump, "_run_tool", tool)
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    assert "ROLLBACK INCOMPLETE" in str(info.value) and f"{pin}: appeared during the bump" in str(info.value)
+    after = _snapshot(repo)
+    assert after.pop(str(Path(pin))) == FOREIGN
+    assert after == before
+
+
+def test_manifest_that_appears_before_its_write_is_never_taken_over(tmp_path, monkeypatch):
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    manifest = f"artifacts/FREEZE_MANIFEST_v{new}.json"
+    real = version_bump.planned_edits
+
+    class Planned(dict):
+        def items(self):  # the write loop asks for this after the snapshot was taken
+            (repo / manifest).write_bytes(FOREIGN)
+            return super().items()
+
+    monkeypatch.setattr(version_bump, "planned_edits", lambda *a: Planned(real(*a)))
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    assert "ROLLBACK INCOMPLETE" in str(info.value) and f"{manifest}: appeared during the bump" in str(info.value)
+    after = _snapshot(repo)
+    assert after.pop(str(Path(manifest))) == FOREIGN
+    assert after == before
+
+
+def test_manifest_that_appears_while_the_edits_are_planned_is_not_overwritten(tmp_path, monkeypatch):
+    # Same gap, one step earlier: the file is already there when the snapshot is taken, so it
+    # looked like one of the files the bump may rewrite, and a successful bump replaced it.
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    manifest = f"artifacts/FREEZE_MANIFEST_v{new}.json"
+    real = version_bump.planned_edits
+
+    def planned(*args):
+        result = real(*args)
+        (repo / manifest).write_bytes(FOREIGN)
+        return result
+
+    monkeypatch.setattr(version_bump, "planned_edits", planned)
+    with pytest.raises(version_bump.BumpError):
+        version_bump.bump(repo, new)
+    after = _snapshot(repo)
+    assert after.pop(str(Path(manifest))) == FOREIGN
+    assert after == before
+
+
+def test_line_rewrite_changes_only_the_version_not_other_numbers_on_the_line():
+    # Every occurrence on the line was replaced, so a tool version that merely starts with
+    # the old release version was rewritten too: "ruff 0.15.18" became "ruff 0.16.08".
+    line = "**Status:** v0.15.1 (ruff 0.15.18)\n"
+    got = version_bump._replace_line(line, r"\*\*Status:\*\* v", "0.15.1", "0.16.0", "README.md")
+    assert got == "**Status:** v0.16.0 (ruff 0.15.18)\n"
