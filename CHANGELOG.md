@@ -10,6 +10,12 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+**Verdict-loosening** (VERSIONING_POLICY section 3.1): inputs that failed before and pass now.
+- `release_bundle`: a release whose `VERSION` carries SemVer build metadata (`1.2.0+build.1`) could not be
+  built, pinned or verified, because the `+` in its own `artifacts/FREEZE_MANIFEST_v<VERSION>.json` was
+  refused. That one path is now accepted, by exact equality; `+` stays refused in every other member
+  (Codex P2 on #44). Affected ID: `NEG.ARCHIVE.UNSAFE_MEMBER`.
+
 ## [1.1.0] - unreleased
 
 First tagged release. Baseline: the frozen origin archive `ARK-Core_v1.0.5_freeze.zip`

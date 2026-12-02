@@ -40,6 +40,10 @@ ending in `.`, Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, 
 with or without extension, any case; `COM0`/`LPT0` because OneDrive and SharePoint refuse them),
 two paths that differ only in case, and a path that is both a file and a directory.
 
+One exception: `<VERSION>` may carry SemVer build metadata (`1.2.0+build.1`), so the release
+directory and exactly one member, the bundle's own `artifacts/FREEZE_MANIFEST_v<VERSION>.json`,
+may hold its `+`. The whole path must be equal to that name; `+` is refused in every other member.
+
 ### Verification (from the archive bytes alone, fail-closed)
 A verifier accepts a bundle only if all of the following hold; otherwise it reports the NEG ID
 and extracts nothing:
