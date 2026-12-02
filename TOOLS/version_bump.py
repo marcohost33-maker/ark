@@ -27,7 +27,10 @@ bundle pin (a pin only exists for the version a tree can build), and check
 
 A failure after the first write (a tool exit, a timeout, drift after the bump, an
 interrupt) puts every touched path back to its bytes from before the bump, reads each
-back, and names any it could not restore as ``ROLLBACK INCOMPLETE``. That is in-process
+back, and names any it could not restore as ``ROLLBACK INCOMPLETE``. A path that did not
+exist before is removed only if the bump created it (wrote it itself, or started the tool
+step whose job is to write it); one that appeared otherwise is kept and named, because
+the bump cannot prove whose file it is (GPT-6 R5, NR-ARK-R5-001). That is in-process
 best effort, not a crash-atomic transaction and not a lock: run the bump in a clean
 checkout, where ``git status`` shows anything a killed process left behind.
 
@@ -45,7 +48,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import AbstractSet, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -233,12 +236,20 @@ def bump(root: Path, new: str) -> List[str]:
     # before the first write (None = absent), so a later failure can put them back.
     touched = sorted(set(edits) | {f"artifacts/RELEASE_BUNDLE_v{new}.sha256", str(old_pin.relative_to(root))})
     snapshot = {rel: (root / rel).read_bytes() if (root / rel).is_file() else None for rel in touched}
+    new_pin = f"artifacts/RELEASE_BUNDLE_v{new}.sha256"
+    # Paths absent before the bump that the bump has (begun to) create. A path is added
+    # before the write or tool step that creates it, so an interrupt mid-write still counts
+    # it as the bump's own; one absent before and not in here was created by someone else.
+    created: set = set()
     removed = []
     try:
         for rel, text in edits.items():
+            if snapshot.get(rel, b"") is None:
+                created.add(rel)
             with open(root / rel, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
         _run_tool(root, "freeze_manifest.py", "--regenerate")
+        created.add(new_pin)
         _run_tool(root, "release_bundle.py", "--pin")
         if old_pin.exists():
             old_pin.unlink()
@@ -248,7 +259,7 @@ def bump(root: Path, new: str) -> List[str]:
         if after:
             raise BumpError("drift after the bump: " + "; ".join(after))
     except BaseException as exc:
-        failed = _restore(root, snapshot)
+        failed = _restore(root, snapshot, created)
         if failed:
             # The original failure stays the message; the incomplete restore is named
             # in full, never reported as a clean refusal.
@@ -258,11 +269,18 @@ def bump(root: Path, new: str) -> List[str]:
         if isinstance(exc, Exception):
             raise BumpError(f"{exc!s} -- every file the bump touched was restored") from exc
         raise  # KeyboardInterrupt/SystemExit: restored, then propagated unchanged
-    return sorted(edits) + [f"artifacts/RELEASE_BUNDLE_v{new}.sha256"] + [f"removed {p}" for p in removed]
+    return sorted(edits) + [new_pin] + [f"removed {p}" for p in removed]
 
 
-def _restore(root: Path, snapshot: Dict[str, Optional[bytes]]) -> List[str]:
+def _restore(
+    root: Path, snapshot: Dict[str, Optional[bytes]], created: Optional[AbstractSet[str]] = None
+) -> List[str]:
     """Put every snapshotted path back to its bytes (or absence); returns what could not be.
+
+    A path absent before the bump is removed only if it is in ``created`` (``None``: all
+    are the bump's own). One that exists but was not created by the bump is left in place
+    and returned as not restored: deleting a file of unknown origin can destroy another
+    writer's work, so the rollback reports itself incomplete instead (NR-ARK-R5-001).
 
     Best effort within this process after an ordinary failure or an interrupt: not a
     crash-atomic multi-file transaction (SIGKILL or power loss mid-bump leave a partial
@@ -275,6 +293,10 @@ def _restore(root: Path, snapshot: Dict[str, Optional[bytes]]) -> List[str]:
         path = root / rel
         try:
             if data is None:
+                if created is not None and rel not in created:
+                    if path.exists() or path.is_symlink():
+                        failed.append(f"{rel}: appeared during the bump without being created by it, preserved")
+                    continue
                 if path.is_file():
                     path.unlink()
                 if path.exists():

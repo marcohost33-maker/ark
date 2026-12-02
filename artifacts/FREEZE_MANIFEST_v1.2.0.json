@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.2.0_freeze",
-  "created_utc": "2026-12-02T17:59:28.300535+00:00",
+  "created_utc": "2026-12-02T22:05:57.947068+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "93bb984b1f7d03520375147cc75ec06da8b0ad4681feb2dc91bbcae79a14e400",
-      "bytes": 7762
+      "sha256": "427bdf78be55d075e6ea06d537efef096dbc8b70b09b7c261484b4718871ed77",
+      "bytes": 8482
     },
     {
       "path": "LICENSE",
@@ -114,8 +114,8 @@
     },
     {
       "path": "SPECS/VERSIONING_POLICY_v1.md",
-      "sha256": "ed0e623941c3e5c0d06940917c944bbfd3391139217bff1c4b311d25676a87f1",
-      "bytes": 7586
+      "sha256": "01bd4d63c5c69f76634d6918b10f046b7d0a56ac30a5f6b57225be03db1ff888",
+      "bytes": 7976
     },
     {
       "path": "TESTVECTORS/baseline/baseline_missing.json",
@@ -254,8 +254,8 @@
     },
     {
       "path": "TOOLS/version_bump.py",
-      "sha256": "b25afe5ca910418dc4e296a65232198496496273b80583c6bdcf72255813c178",
-      "bytes": 15248
+      "sha256": "c38f682f7aa9c924d377e7aa944ced8f599537f5fdc610af614f7064f858b98b",
+      "bytes": 16628
     },
     {
       "path": "VERSION",
@@ -439,8 +439,8 @@
     },
     {
       "path": "tests/test_version_bump_rollback.py",
-      "sha256": "e144a0237ef6e26f796e01198f3ac18c02b2f79383262c0202485fa000449d90",
-      "bytes": 9092
+      "sha256": "749e2f6995de5824caafd09bd62e5d5f2da5647a7e1bec9723a516f08f832950",
+      "bytes": 11682
     },
     {
       "path": "tests/test_version_consistency.py",

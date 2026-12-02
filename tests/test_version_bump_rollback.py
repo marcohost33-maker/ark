@@ -98,8 +98,8 @@ def test_failed_restore_is_reported_not_hidden(tmp_path, monkeypatch):
     _failing_tool(monkeypatch, 1, version_bump.BumpError("injected"))
     real_restore = version_bump._restore
 
-    def restore(root, snapshot):
-        failed = real_restore(root, snapshot)
+    def restore(root, snapshot, *args):
+        failed = real_restore(root, snapshot, *args)
         (root / "VERSION").write_text(new + "\n", encoding="utf-8")  # restore undone behind its back
         return failed + ["VERSION: simulated"]
 
@@ -211,3 +211,53 @@ def test_child_tool_failure_with_a_relative_root_is_still_reported(tmp_path, mon
     monkeypatch.chdir(tmp_path)
     with pytest.raises(version_bump.BumpError, match="exit 3"):
         version_bump._run_tool(Path("repo"), "probe_fail.py")
+
+
+# ---- GPT-6 R5 NR-ARK-R5-001 (2026-11-21), re-checked at main 2834a28 (2026-12-02) ---- #
+# A path that did not exist before the bump may only be removed by the rollback if the bump
+# itself (or the tool step whose job is to create it) made it. The new bundle pin is written
+# by ``release_bundle.py --pin``; if it appears while ``freeze_manifest.py --regenerate`` runs,
+# the bump cannot prove whose file it is. Deleting it would destroy someone else's work.
+
+def _foreign_pin_during_regenerate(monkeypatch, repo: Path, new: str, foreign: bytes):
+    real = version_bump._run_tool
+
+    def tool(root, *args):
+        real(root, *args)
+        if args == ("freeze_manifest.py", "--regenerate"):
+            (repo / "artifacts" / f"RELEASE_BUNDLE_v{new}.sha256").write_bytes(foreign)
+            raise version_bump.BumpError("injected")
+
+    monkeypatch.setattr(version_bump, "_run_tool", tool)
+
+
+def test_rollback_preserves_a_new_path_the_bump_did_not_create(tmp_path, monkeypatch):
+    repo, old, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    foreign = b"0" * 64 + b"  someone-else.tar\n"
+    _foreign_pin_during_regenerate(monkeypatch, repo, new, foreign)
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    msg = str(info.value)
+    pin = f"artifacts/RELEASE_BUNDLE_v{new}.sha256"
+    # The original failure stays the message; the preserved path makes the rollback incomplete.
+    assert msg.startswith("injected") and "ROLLBACK INCOMPLETE" in msg
+    assert f"{pin}: appeared during the bump without being created by it, preserved" in msg
+    assert "was restored" not in msg
+    assert (repo / pin).read_bytes() == foreign
+    # Everything the bump did write is back to its bytes from before.
+    after = _snapshot(repo)
+    assert after.pop(str(Path(pin))) == foreign  # _snapshot keys use the OS separator (Windows CI)
+    assert after == before
+
+
+def test_rollback_still_removes_the_pin_its_own_pin_step_wrote(tmp_path, monkeypatch):
+    # Positive control for the test above: once the pin step ran, the new pin is the bump's
+    # own and the rollback removes it (same as fail_at=2 in the matrix, asserted explicitly).
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    _failing_tool(monkeypatch, 2, version_bump.BumpError("injected"))
+    with pytest.raises(version_bump.BumpError, match="every file the bump touched was restored"):
+        version_bump.bump(repo, new)
+    assert not (repo / "artifacts" / f"RELEASE_BUNDLE_v{new}.sha256").exists()
+    assert _snapshot(repo) == before
