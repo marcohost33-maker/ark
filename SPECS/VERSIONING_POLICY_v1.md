@@ -82,7 +82,8 @@ therefore needs a consumer migration plan and owner approval.
    with higher precedence than `VERSION` (semver.org section 11); no lockstep drift before the
    bump; the changelog section exists; no manifest or pin for `<NEW>` exists yet. A failure
    after the first write restores every touched file (read back) or reports
-   `ROLLBACK INCOMPLETE`; this is not crash-atomic, so run the bump in a clean checkout.
+   `ROLLBACK INCOMPLETE`; a path that did not exist before is removed only if the bump created it,
+   any other is kept and reported. This is not crash-atomic, so run the bump in a clean checkout.
    `--check <V>` only reports drift against `<V>`. `tests/test_version_consistency.py` runs the
    whole procedure on a copy of the repository: bump, freeze gate, bundle build against the new
    pin, closed-world verify, release gate for `v<NEW>`, and the version-bound tests.
@@ -94,6 +95,9 @@ therefore needs a consumer migration plan and owner approval.
    unless it equals the pinned digest) and attests bundle + SBOMs + manifest. Set the date of
    the changelog section in the same commit that is tagged, or leave "unreleased" and let the
    tag date stand.
+5. After the tag, the tagged `VERSION` is closed: its manifest and pin describe the attested
+   bundle and are never regenerated. The first later change to a frozen file starts the next
+   version (steps 1-2) before or in the same pull request; step 3 then applies to that version.
 
 ## 6. Current state (2026-12-02)
 `v1.1.0` is tagged (commit `6019b44`, 2026-11-22) and released. `VERSION` is `1.2.0` as a release

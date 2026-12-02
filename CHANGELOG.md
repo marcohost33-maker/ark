@@ -21,6 +21,15 @@ No NEG ID, CLI flag, schema or exit code changed.
   refused. That one path is now accepted, by exact equality; `+` stays refused in every other member
   (Codex P2 on #44). Affected ID: `NEG.ARCHIVE.UNSAFE_MEMBER`.
 
+### Fixed
+- `version_bump`: the rollback after a failed bump removed every path that had not existed before the
+  bump, including one the bump never created. A bundle pin for the new version that appeared while
+  `freeze_manifest --regenerate` ran (before the bump's own `release_bundle --pin` step) was deleted, and
+  the bump still reported "every file the bump touched was restored". Now a path absent before is removed
+  only if the bump wrote it or started the tool step that writes it; any other is kept and reported as
+  `ROLLBACK INCOMPLETE` (GPT-6 R5 NR-ARK-R5-001, still present at `main` 2834a28; red before, green
+  after). Release tooling only: no validator, NEG ID, CLI flag, schema or exit code changed.
+
 ## [1.1.0] - unreleased
 
 First tagged release. Baseline: the frozen origin archive `ARK-Core_v1.0.5_freeze.zip`
