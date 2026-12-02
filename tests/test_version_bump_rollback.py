@@ -247,7 +247,7 @@ def test_rollback_preserves_a_new_path_the_bump_did_not_create(tmp_path, monkeyp
     assert (repo / pin).read_bytes() == foreign
     # Everything the bump did write is back to its bytes from before.
     after = _snapshot(repo)
-    assert after.pop(pin) == foreign
+    assert after.pop(str(Path(pin))) == foreign  # _snapshot keys use the OS separator (Windows CI)
     assert after == before
 
 
