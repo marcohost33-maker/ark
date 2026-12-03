@@ -32,7 +32,8 @@ exist before is removed only if the bump created it (wrote it itself, or started
 step whose job is to write it); one that appeared otherwise is kept and named, because
 the bump cannot prove whose file it is (GPT-6 R5, NR-ARK-R5-001). For the same reason
 new paths are created exclusively: one that is already taken stops the bump, also when it
-appeared after the precondition check. That is in-process best effort, not a crash-atomic transaction and not a lock: run the bump in a clean
+appeared after the precondition check, and the rollback keeps (and names) a path that no
+longer holds what the bump left there (GPT-6.2 R2, NR-R2-ARK-01/02). That is in-process best effort, not a crash-atomic transaction and not a lock: run the bump in a clean
 checkout, where ``git status`` shows anything a killed process left behind.
 
 The lockstep rules live here, in :func:`version_drift`; ``tests/test_version_consistency.py``
@@ -133,15 +134,16 @@ def version_drift(root: Path, version: Optional[str] = None) -> List[str]:
         drift.append("CITATION.cff: version")
     if not re.search(rf"^- \*\*Version:\*\* {re.escape(v)} ", _text(root, "AGENTS.md"), re.M):
         drift.append("AGENTS.md: Version line")
-    # The same line names the manifest of that version; a stale path there sends an agent
-    # to the previous release's integrity record.
-    for line in _text(root, "AGENTS.md").splitlines():
-        if line.startswith("- **Version:** "):
-            stale = sorted(set(re.findall(r"FREEZE_MANIFEST_v([^\s`]+?)\.json", line)) - {v})
-            if stale:
-                drift.append(f"AGENTS.md: Version line names FREEZE_MANIFEST_v{stale[0]}.json")
     if not re.search(rf"^\*\*Status:\*\* v{re.escape(v)} ", _text(root, "README.md"), re.M):
         drift.append("README.md: Status line")
+    # A lockstep line may also name the manifest of its version (AGENTS.md does); a stale
+    # path there sends the reader to the previous release's integrity record.
+    for rel, prefix in (("AGENTS.md", "- **Version:** "), ("README.md", "**Status:** v")):
+        for line in _text(root, rel).splitlines():
+            if line.startswith(prefix):
+                stale = sorted(set(re.findall(r"FREEZE_MANIFEST_v([^\s`]+?)\.json", line)) - {v})
+                if stale:
+                    drift.append(f"{rel}: lockstep line names FREEZE_MANIFEST_v{stale[0]}.json")
     if not re.search(rf"^## \[{re.escape(v)}\]", _text(root, "CHANGELOG.md"), re.M):
         drift.append(f"CHANGELOG.md: no '## [{v}]' section")
 
@@ -157,10 +159,11 @@ def version_drift(root: Path, version: Optional[str] = None) -> List[str]:
 def _version_token(version: str) -> "re.Pattern[str]":
     """``version`` as a whole token: not a part of a longer dotted number.
 
-    ``0.15.1`` must not match inside ``0.15.18``, ``10.15.1`` or ``0.15.1.2``; it does
+    ``0.15.1`` must not match inside ``0.15.18``, ``10.15.1`` or ``0.15.1.2``, and not in
+    ``0.15.1-rc.1`` or ``0.15.1+build.2``, which SemVer makes other versions; it does
     match in ``v0.15.1``, ``FREEZE_MANIFEST_v0.15.1.json`` and before punctuation.
     """
-    return re.compile(rf"(?<![0-9.]){re.escape(version)}(?![0-9])(?!\.[0-9])")
+    return re.compile(rf"(?<![0-9.]){re.escape(version)}(?![0-9])(?!\.[0-9])(?![-+][0-9A-Za-z])")
 
 
 def _replace_line(text: str, pattern: str, old: str, new: str, where: str) -> str:
@@ -266,34 +269,58 @@ def bump(root: Path, new: str) -> List[str]:
     removed = []
     new_manifest = f"artifacts/FREEZE_MANIFEST_v{new}.json"
 
+    # What the bump last knew to be at each path (None = absent), and the paths a write or
+    # tool step of the bump is changing right now. The rollback puts a path back only if it
+    # still holds what the bump left there or is in flux; anything else was changed by
+    # someone else in the meantime and is kept and named (GPT-6.2 R2, NR-R2-ARK-01/02).
+    witness: Dict[str, Optional[bytes]] = dict(snapshot)
+    in_flux: set = set()
+
+    def write(rel: str, text: str, mode: str) -> None:
+        in_flux.add(rel)
+        with open(root / rel, mode, encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+        witness[rel] = (root / rel).read_bytes()
+        in_flux.discard(rel)
+
     def create_new(rel: str, text: str) -> None:
         # Exclusive ("x"): the earlier look that found the path absent is out of date by now.
         created.add(rel)
         try:
-            with open(root / rel, "x", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
+            write(rel, text, "x")
         except FileExistsError:
             created.discard(rel)
+            in_flux.discard(rel)  # not ours: the rollback must not touch it
             raise
+
+    def step(writes: List[str], *args: str) -> None:
+        in_flux.update(writes)
+        _run_tool(root, *args)
+        for rel in writes:  # only after success: a failed step leaves its paths in flux
+            witness[rel] = _current(root / rel)
+            in_flux.discard(rel)
 
     try:
         planned = dict(edits.items())
         create_new(new_manifest, planned.pop(new_manifest))
         for rel, text in planned.items():
-            with open(root / rel, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
-        _run_tool(root, "freeze_manifest.py", "--regenerate")
+            write(rel, text, "w")
+        step([new_manifest], "freeze_manifest.py", "--regenerate")
         create_new(new_pin, "")  # claimed here, filled by the pin step
-        _run_tool(root, "release_bundle.py", "--pin")
+        step([new_pin], "release_bundle.py", "--pin")
         if old_pin.exists():
+            old_rel = str(old_pin.relative_to(root))
+            in_flux.add(old_rel)
             old_pin.unlink()
-            removed.append(str(old_pin.relative_to(root)))
-        _run_tool(root, "freeze_manifest.py")
+            witness[old_rel] = None
+            in_flux.discard(old_rel)
+            removed.append(old_rel)
+        step([], "freeze_manifest.py")
         after = version_drift(root, new)
         if after:
             raise BumpError("drift after the bump: " + "; ".join(after))
     except BaseException as exc:
-        failed = _restore(root, snapshot, created)
+        failed = _restore(root, snapshot, created, witness, in_flux)
         if failed:
             # The original failure stays the message; the incomplete restore is named
             # in full, never reported as a clean refusal.
@@ -306,8 +333,24 @@ def bump(root: Path, new: str) -> List[str]:
     return sorted(edits) + [new_pin] + [f"removed {p}" for p in removed]
 
 
+_OTHER = object()  # at a path: something that is not a regular file (directory, link, ...)
+
+
+def _current(path: Path) -> object:
+    """The bytes at ``path``, ``None`` if nothing is there, ``_OTHER`` for anything else."""
+    if path.is_symlink():
+        return _OTHER
+    if not path.exists():
+        return None
+    return path.read_bytes() if path.is_file() else _OTHER
+
+
 def _restore(
-    root: Path, snapshot: Dict[str, Optional[bytes]], created: Optional[AbstractSet[str]] = None
+    root: Path,
+    snapshot: Dict[str, Optional[bytes]],
+    created: Optional[AbstractSet[str]] = None,
+    witness: Optional[Dict[str, Optional[bytes]]] = None,
+    in_flux: AbstractSet[str] = frozenset(),
 ) -> List[str]:
     """Put every snapshotted path back to its bytes (or absence); returns what could not be.
 
@@ -315,6 +358,13 @@ def _restore(
     are the bump's own). One that exists but was not created by the bump is left in place
     and returned as not restored: deleting a file of unknown origin can destroy another
     writer's work, so the rollback reports itself incomplete instead (NR-ARK-R5-001).
+
+    With ``witness`` (what the bump last left at each path), a path that holds something
+    else and is not ``in_flux`` (being written by the bump when it failed) was changed by
+    another writer after the bump touched it: it is kept and returned as not restored as
+    well, instead of being deleted or overwritten with the old bytes (NR-R2-ARK-01/02).
+    That is a check followed by a write, not a compare-and-swap: a writer that hits the
+    gap between the two is still overwritten.
 
     Best effort within this process after an ordinary failure or an interrupt: not a
     crash-atomic multi-file transaction (SIGKILL or power loss mid-bump leave a partial
@@ -326,6 +376,12 @@ def _restore(
     for rel, data in snapshot.items():
         path = root / rel
         try:
+            if witness is not None and rel not in in_flux:
+                # A path absent before that the bump never created has its own branch below.
+                ours = data is not None or created is None or rel in created
+                if ours and _current(path) != witness.get(rel, data):
+                    failed.append(f"{rel}: changed during the bump by someone else, preserved")
+                    continue
             if data is None:
                 if created is not None and rel not in created:
                     if path.exists() or path.is_symlink():

@@ -11,7 +11,7 @@
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.2.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.2.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **533 passed, 1 skipped** (lokal 2026-12-03, Linux, py3.13) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **538 passed, 1 skipped** (lokal 2026-12-03, Linux, py3.13) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -76,7 +76,7 @@
 - [x] Bump 1.0.5 -> 1.1.0 mit dem Werkzeug selbst durchgeführt (Dogfooding).
 
 ## Offen / zu entscheiden
-- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Kandidat 1.2.0 liegt auf `main` (#49 SemVer-Build-Metadaten im eigenen Manifest-Pfad = die eine Verdikt-Lockerung; #50 NR-ARK-R5-001). Offen: Rest von NR-ARK-R5-001 (#51, exklusives Anlegen) samt Folgefix (ganze Versions-Token, idempotentes Re-Freeze), danach Tag `v1.2.0`. Nach dem Tag ist 1.2.0 geschlossen (VERSIONING_POLICY §5 Schritt 5).
+- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Kandidat 1.2.0 liegt auf `main` (#49 SemVer-Build-Metadaten im eigenen Manifest-Pfad = die eine Verdikt-Lockerung; #50 NR-ARK-R5-001). Offen: Rest von NR-ARK-R5-001 (#51, exklusives Anlegen) samt Folgefixes in #52 (ganze Versions-Token, idempotentes Re-Freeze, Rollback behält fremd geänderte Pfade: NR-R2-ARK-01/02), danach Tag `v1.2.0`. Nach dem Tag ist 1.2.0 geschlossen (VERSIONING_POLICY §5 Schritt 5).
 - Unabhängiges `gh attestation verify` für `v1.1.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).

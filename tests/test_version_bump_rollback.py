@@ -354,6 +354,8 @@ def test_line_rewrite_changes_only_the_version_not_other_numbers_on_the_line():
         # A longer number before the version: "first occurrence" would have hit it.
         ("- **Version:** ruff 0.15.18, release 0.15.1.\n", "- **Version:** ruff 0.15.18, release 0.16.0.\n"),
         ("- **Version:** 10.15.1 0.15.1.2 0.15.1\n", "- **Version:** 10.15.1 0.15.1.2 0.16.0\n"),
+        # SemVer: a pre-release or build suffix makes it another version.
+        ("- **Version:** 0.15.1-rc.1 0.15.1+build.2 0.15.1.\n", "- **Version:** 0.15.1-rc.1 0.15.1+build.2 0.16.0.\n"),
     ],
 )
 def test_line_rewrite_replaces_every_whole_version_token(line, want):
@@ -380,4 +382,78 @@ def test_drift_names_a_stale_manifest_path_in_agents_md(tmp_path):
     path = repo / "AGENTS.md"
     text = path.read_text(encoding="utf-8")
     path.write_text(text.replace(f"FREEZE_MANIFEST_v{v}.json", "FREEZE_MANIFEST_v0.0.1.json", 1), encoding="utf-8", newline="\n")
-    assert version_bump.version_drift(repo, v) == ["AGENTS.md: Version line names FREEZE_MANIFEST_v0.0.1.json"]
+    assert version_bump.version_drift(repo, v) == ["AGENTS.md: lockstep line names FREEZE_MANIFEST_v0.0.1.json"]
+
+
+# ---- GPT-6.2 R2 on #51 (2026-12-03): NR-R2-ARK-01/02 ---- #
+# The rollback trusted "the bump created or wrote this path" forever. A file another writer
+# replaced after the bump had written it was deleted (new pin) or overwritten with the old
+# bytes (lockstep copy), and the rollback reported a full restore.
+
+def _foreign_write_then_fail(monkeypatch, repo: Path, rel: str, fail_step: tuple):
+    """Run the real tools; when ``fail_step`` starts, someone else has rewritten ``rel``, and the step fails."""
+    real = version_bump._run_tool
+
+    def tool(root, *args):
+        if args == fail_step:
+            (repo / rel).write_bytes(FOREIGN)  # between two steps of the bump, not during one
+            raise version_bump.BumpError("injected")
+        real(root, *args)
+
+    monkeypatch.setattr(version_bump, "_run_tool", tool)
+
+
+def test_rollback_keeps_a_new_pin_someone_else_replaced_after_the_pin_step(tmp_path, monkeypatch):
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    pin = f"artifacts/RELEASE_BUNDLE_v{new}.sha256"
+    _foreign_write_then_fail(monkeypatch, repo, pin, ("freeze_manifest.py",))
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    msg = str(info.value)
+    assert "ROLLBACK INCOMPLETE" in msg and f"{pin}: changed during the bump by someone else, preserved" in msg
+    after = _snapshot(repo)
+    assert after.pop(str(Path(pin))) == FOREIGN
+    assert after == before
+
+
+def test_rollback_keeps_an_existing_file_someone_else_changed_after_the_bump_wrote_it(tmp_path, monkeypatch):
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    rel = "CITATION.cff"
+    _foreign_write_then_fail(monkeypatch, repo, rel, ("release_bundle.py", "--pin"))
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    msg = str(info.value)
+    assert "ROLLBACK INCOMPLETE" in msg and f"{rel}: changed during the bump by someone else, preserved" in msg
+    after = _snapshot(repo)
+    assert after.pop(rel) == FOREIGN and before.pop(rel) != FOREIGN
+    assert after == before
+
+
+def test_rollback_still_restores_what_a_failed_tool_step_left_half_written(tmp_path, monkeypatch):
+    # Positive control: a path the failing step itself was writing is the bump's own, whatever it holds.
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    real = version_bump._run_tool
+
+    def tool(root, *args):
+        real(root, *args)
+        if args == ("release_bundle.py", "--pin"):
+            (repo / "artifacts" / f"RELEASE_BUNDLE_v{new}.sha256").write_bytes(b"half a pi")
+            raise version_bump.BumpError("pin step died")
+
+    monkeypatch.setattr(version_bump, "_run_tool", tool)
+    with pytest.raises(version_bump.BumpError, match="every file the bump touched was restored"):
+        version_bump.bump(repo, new)
+    assert _snapshot(repo) == before
+
+
+def test_drift_names_a_stale_manifest_path_in_the_readme_status_line(tmp_path):
+    repo = _copy_repo(tmp_path)
+    v = release_gate.read_version(repo)
+    path = repo / "README.md"
+    text = path.read_text(encoding="utf-8")
+    line = next(ln for ln in text.splitlines() if ln.startswith("**Status:** v"))
+    path.write_text(text.replace(line, line + " `artifacts/FREEZE_MANIFEST_v0.0.1.json`", 1), encoding="utf-8", newline="\n")
+    assert version_bump.version_drift(repo, v) == ["README.md: lockstep line names FREEZE_MANIFEST_v0.0.1.json"]

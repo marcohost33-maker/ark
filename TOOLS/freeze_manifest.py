@@ -270,11 +270,13 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if args.regenerate:
+        before = load_manifest(args.manifest)
         new_manifest = regenerate_manifest(args.manifest)
         with open(args.manifest, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
             json.dump(new_manifest, f, indent=2)
             f.write("\n")
-        print(f"re-froze {args.manifest} ({len(new_manifest['files'])} files)")
+        verb = "already frozen, unchanged:" if new_manifest == before else "re-froze"
+        print(f"{verb} {args.manifest} ({len(new_manifest['files'])} files)")
         sys.exit(0)
 
     negs = verify_manifest(args.manifest)
