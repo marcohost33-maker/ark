@@ -34,8 +34,15 @@ No NEG ID, CLI flag, schema or exit code changed.
   later failure deleted it and reported a full restore. Both paths are now created exclusively: a path
   that is already taken stops the bump and the file is kept (red at `main` 6f067d5, green after).
 - `version_bump`: the rewrite of a lockstep line replaced every occurrence of the old version, so another
-  number starting with it changed too (`ruff 0.15.18` became `0.16.08` for 0.15.1 -> 0.16.0). Now only the
-  first occurrence, the version itself. Both: release tooling only.
+  number starting with it changed too (`ruff 0.15.18` became `0.16.08` for 0.15.1 -> 0.16.0). Now every
+  occurrence that is the version as a whole token, and nothing else. An intermediate fix (first occurrence
+  only, never on `main`) left `AGENTS.md` naming the previous version's freeze manifest after a bump,
+  because that line names the version twice; `version_drift` now refuses a stale manifest path on that
+  line, and a lockstep line that does not name the old version stops the bump. Release tooling only.
+- `freeze_manifest`: `--regenerate` and `--add` stamped a new `created_utc` even when no frozen file had
+  changed. That changed the manifest bytes and so the pinned bundle digest without any content change.
+  A re-freeze of unchanged content now leaves the manifest byte-identical; a changed file list still gets
+  a new freeze time. No verdict changes: `created_utc` is not read by the freeze gate.
 
 ## [1.1.0] - 2026-11-22
 

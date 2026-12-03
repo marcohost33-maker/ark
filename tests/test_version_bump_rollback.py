@@ -342,3 +342,42 @@ def test_line_rewrite_changes_only_the_version_not_other_numbers_on_the_line():
     line = "**Status:** v0.15.1 (ruff 0.15.18)\n"
     got = version_bump._replace_line(line, r"\*\*Status:\*\* v", "0.15.1", "0.16.0", "README.md")
     assert got == "**Status:** v0.16.0 (ruff 0.15.18)\n"
+
+
+@pytest.mark.parametrize(
+    "line, want",
+    [
+        # A lockstep line may name the version twice (AGENTS.md: version and manifest path).
+        # Replacing only the first left the agent instructions on the previous manifest.
+        ("- **Version:** 0.15.1 (see `artifacts/FREEZE_MANIFEST_v0.15.1.json`).\n",
+         "- **Version:** 0.16.0 (see `artifacts/FREEZE_MANIFEST_v0.16.0.json`).\n"),
+        # A longer number before the version: "first occurrence" would have hit it.
+        ("- **Version:** ruff 0.15.18, release 0.15.1.\n", "- **Version:** ruff 0.15.18, release 0.16.0.\n"),
+        ("- **Version:** 10.15.1 0.15.1.2 0.15.1\n", "- **Version:** 10.15.1 0.15.1.2 0.16.0\n"),
+    ],
+)
+def test_line_rewrite_replaces_every_whole_version_token(line, want):
+    assert version_bump._replace_line(line, r"- \*\*Version:\*\* ", "0.15.1", "0.16.0", "AGENTS.md") == want
+
+
+def test_line_rewrite_refuses_a_line_that_does_not_name_the_version():
+    with pytest.raises(version_bump.BumpError, match="does not name 0.15.1"):
+        version_bump._replace_line("- **Version:** 0.15.18\n", r"- \*\*Version:\*\* ", "0.15.1", "0.16.0", "AGENTS.md")
+
+
+def test_bump_moves_the_manifest_path_in_agents_md(tmp_path):
+    # End to end on the real tree: after the bump no lockstep line may still name the old version's manifest.
+    repo, old, new = _prepare(tmp_path)
+    version_bump.bump(repo, new)
+    line = next(ln for ln in (repo / "AGENTS.md").read_text(encoding="utf-8").splitlines() if ln.startswith("- **Version:** "))
+    assert f"FREEZE_MANIFEST_v{new}.json" in line and f"FREEZE_MANIFEST_v{old}.json" not in line
+
+
+def test_drift_names_a_stale_manifest_path_in_agents_md(tmp_path):
+    repo = _copy_repo(tmp_path)
+    v = release_gate.read_version(repo)
+    assert version_bump.version_drift(repo, v) == []
+    path = repo / "AGENTS.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace(f"FREEZE_MANIFEST_v{v}.json", "FREEZE_MANIFEST_v0.0.1.json", 1), encoding="utf-8", newline="\n")
+    assert version_bump.version_drift(repo, v) == ["AGENTS.md: Version line names FREEZE_MANIFEST_v0.0.1.json"]

@@ -257,3 +257,27 @@ def test_committed_manifest_covers_every_required_policy_path(freeze_mod):
     pinned = {e["path"] for e in manifest["files"]}
     required = freeze_mod.discover_required_paths(str(ROOT))
     assert required <= pinned, f"unpinned required files: {sorted(required - pinned)}"
+
+
+def test_refreeze_of_unchanged_content_is_byte_idempotent(freeze_mod, tmp_path):
+    """A re-freeze without a content change must not move created_utc (and with it the bundle pin)."""
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    first = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    first["created_utc"] = "2000-01-01T00:00:00+00:00"  # any earlier freeze time
+    mpath.write_text(json.dumps(first), encoding="utf-8")
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert again == first
+    assert freeze_mod.add_paths(str(mpath), [first["files"][0]["path"]], root=str(repo)) == first
+
+
+def test_refreeze_of_changed_content_gets_a_new_freeze_time(freeze_mod, tmp_path):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    first = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    first["created_utc"] = "2000-01-01T00:00:00+00:00"
+    mpath.write_text(json.dumps(first), encoding="utf-8")
+    (repo / "data.txt").write_text("grown content here\n", encoding="utf-8")
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert again["created_utc"] != "2000-01-01T00:00:00+00:00"
+    assert again["files"] != first["files"]

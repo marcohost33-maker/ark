@@ -133,6 +133,13 @@ def version_drift(root: Path, version: Optional[str] = None) -> List[str]:
         drift.append("CITATION.cff: version")
     if not re.search(rf"^- \*\*Version:\*\* {re.escape(v)} ", _text(root, "AGENTS.md"), re.M):
         drift.append("AGENTS.md: Version line")
+    # The same line names the manifest of that version; a stale path there sends an agent
+    # to the previous release's integrity record.
+    for line in _text(root, "AGENTS.md").splitlines():
+        if line.startswith("- **Version:** "):
+            stale = sorted(set(re.findall(r"FREEZE_MANIFEST_v([^\s`]+?)\.json", line)) - {v})
+            if stale:
+                drift.append(f"AGENTS.md: Version line names FREEZE_MANIFEST_v{stale[0]}.json")
     if not re.search(rf"^\*\*Status:\*\* v{re.escape(v)} ", _text(root, "README.md"), re.M):
         drift.append("README.md: Status line")
     if not re.search(rf"^## \[{re.escape(v)}\]", _text(root, "CHANGELOG.md"), re.M):
@@ -147,14 +154,27 @@ def version_drift(root: Path, version: Optional[str] = None) -> List[str]:
 
 
 # ------------------------------------ rewrite ------------------------------------ #
+def _version_token(version: str) -> "re.Pattern[str]":
+    """``version`` as a whole token: not a part of a longer dotted number.
+
+    ``0.15.1`` must not match inside ``0.15.18``, ``10.15.1`` or ``0.15.1.2``; it does
+    match in ``v0.15.1``, ``FREEZE_MANIFEST_v0.15.1.json`` and before punctuation.
+    """
+    return re.compile(rf"(?<![0-9.]){re.escape(version)}(?![0-9])(?!\.[0-9])")
+
+
 def _replace_line(text: str, pattern: str, old: str, new: str, where: str) -> str:
-    """Replace ``old`` by ``new`` inside the single line matching ``pattern``."""
+    """Replace every whole-token ``old`` by ``new`` inside the single line matching ``pattern``."""
     lines = text.splitlines(keepends=True)
     hits = [i for i, line in enumerate(lines) if re.match(pattern, line)]
     if len(hits) != 1:
         raise BumpError(f"{where}: expected exactly one line matching {pattern!a}, found {len(hits)}")
-    # First occurrence only: another number on the line may start with the old version.
-    lines[hits[0]] = lines[hits[0]].replace(old, new, 1)
+    # Every occurrence, because a lockstep line may name the version twice (AGENTS.md: the
+    # version and its manifest path); whole tokens only, because another number on the
+    # line may merely start with the old version ("ruff 0.15.18").
+    lines[hits[0]], count = _version_token(old).subn(lambda _m: new, lines[hits[0]])
+    if count == 0:
+        raise BumpError(f"{where}: the line matching {pattern!a} does not name {old}")
     return "".join(lines)
 
 
