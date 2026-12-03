@@ -1,6 +1,6 @@
 # ARK-Core — Roadmap
 
-> Initial-Draft (2026-06-02), Stand aktualisiert 2026-11-20. Abgeleitet aus dem Freeze-Stand v1.0.5.
+> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-03. Abgeleitet aus dem Freeze-Stand v1.0.5.
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
@@ -11,7 +11,7 @@
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.2.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.2.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **488 passed** (lokal 2026-11-21, Windows, py3.12) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **546 passed, 1 skipped** (lokal 2026-12-03, Linux, py3.13) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -75,10 +75,18 @@
 - [x] Prozesslücken geschlossen: E2E-Bump-Test ließ Bundle-Pin aus (Bundle-Bau wäre nach Bump gescheitert); `tests/test_freeze_manifest.py` hatte `FREEZE_MANIFEST_v1.0.5.json` fest codiert (hätte nach Bump das alte Manifest geprüft, ein Test wäre aus falschem Grund grün geblieben); README/Coverage-Doku versionsneutral. E2E-Test läuft jetzt Bump → Freeze-Gate → Bundle-Bau gegen neuen Pin → Closed-World-Verify → Release-Gate `v<NEW>` → versionsgebundene Tests.
 - [x] Bump 1.0.5 -> 1.1.0 mit dem Werkzeug selbst durchgeführt (Dogfooding).
 
+## Phase 5b — Release 1.2.0 vorbereitet (2026-12-03)
+- [x] #49: SemVer-Build-Metadaten im eigenen Manifest-Pfad (Codex P2 an #44) = die eine Verdikt-Lockerung von 1.2.0.
+- [x] #50: NR-ARK-R5-001, Rollback löscht keinen neuen Pfad unbekannter Herkunft mehr; VERSIONING_POLICY §5 Schritt 5 (getaggte Version geschlossen).
+- [x] #51 + #52: neue Pfade exklusiv angelegt; Rollback behält fremd geänderte Pfade (GPT-6.2 R2, NR-R2-ARK-01/02); Lockstep-Zeilen je ganzem Versions-Token umgeschrieben (#51 allein liess `AGENTS.md` nach einem Bump auf das alte Manifest zeigen, nachgestellt 1.2.0 -> 1.3.0); `version_drift` verweigert einen veralteten Manifestpfad in `AGENTS.md`/`README.md`; Re-Freeze ohne Inhaltsänderung bytegleich (kein Pin-Wechsel ohne Grund). Je Befund Test rot-vorher/grün-nachher.
+- [x] Bundle-Einzelbyte-Test überbehauptete: eine Änderung im `created_utc`-Mitglied des gebündelten Manifests besteht den Closed-World-Check (spec-konform, Claim ceiling); exhaustive Probe belegt, dass nur dieses Mitglied (Name und Wert) betroffen ist. Test gegen Digest verschärft, Grenze als Tests und in `SPECS/ARCHIVE_CONFORMANCE_v1.md` benannt; Verifier unverändert.
+
 ## Offen / zu entscheiden
-- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Kandidat 1.2.0 = eine Verdikt-Lockerung (SemVer-Build-Metadaten im eigenen Manifest-Pfad, Codex P2 an #44). Offen: Merge des Bump-PRs, Tag `v1.2.0`.
+- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Der Kandidat 1.2.0 ist inhaltlich vollständig (Phase 5b); offen ist nur der Tag `v1.2.0`. Danach ist 1.2.0 geschlossen (VERSIONING_POLICY §5 Schritt 5), jede weitere Änderung an eingefrorenen Dateien startet 1.2.1/1.3.0.
+- Unabhängiges `gh attestation verify` für `v1.1.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.
+- Optional (Owner, Verdikt-Verschärfung = MINOR): Closed-World-Check verlangt ein kanonisch geschriebenes Manifest (bindet Layout, Reihenfolge, Zusatzschlüssel; der Wert von `created_utc` bliebe ungebunden, Authentizität weiter nur über Digest/Attestierung).
 - REVIEW und ACCEPT_WITH_NOTES sind aus eigenen `validate_run`-Befunden derzeit unerreichbar (alle gerouteten NEG-IDs non-downgradable): gewollt oder fehlt ein downgradebarer Check?
 - Verhältnis zu den übrigen Governance-Stack-Säulen (Cross-Referenz-Specs).

@@ -185,6 +185,22 @@ def verify_manifest(manifest_path: str, root: str | None = None) -> List[str]:
     return sorted(set(neg))
 
 
+def _refreeze(manifest: Dict[str, object], entries: List[Dict[str, object]]) -> Dict[str, object]:
+    """Set ``files``; stamp ``created_utc`` only when the frozen content changed.
+
+    ``created_utc`` is the time of the freeze, and a freeze is its file list. Re-freezing
+    an unchanged tree used to write a new timestamp, which changed the manifest bytes and
+    with them the pinned release-bundle digest although no frozen byte had changed
+    (lesson of #49/#50). Now a re-freeze of unchanged content returns the manifest as it
+    was, so ``--regenerate`` and ``--add`` are idempotent to the byte.
+    """
+    if manifest.get("files") == entries and isinstance(manifest.get("created_utc"), str):
+        return manifest
+    manifest["files"] = entries
+    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
+    return manifest
+
+
 def regenerate_manifest(manifest_path: str, root: str | None = None) -> Dict[str, object]:
     """Re-freeze from current manifest paths plus all required policy paths."""
     root = root or _repo_root()
@@ -195,9 +211,7 @@ def regenerate_manifest(manifest_path: str, root: str | None = None) -> Dict[str
         if isinstance(e, dict) and isinstance(e.get("path"), str)
     }
     paths.update(discover_required_paths(root))
-    manifest["files"] = compute_entries(root, sorted(paths))
-    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
-    return manifest
+    return _refreeze(manifest, compute_entries(root, sorted(paths)))
 
 
 def add_paths(
@@ -225,9 +239,7 @@ def add_paths(
             raise FileNotFoundError(f"cannot add non-existent file: {rel}")
         covered.add(rel)
     covered.update(discover_required_paths(root))
-    manifest["files"] = compute_entries(root, sorted(covered))
-    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
-    return manifest
+    return _refreeze(manifest, compute_entries(root, sorted(covered)))
 
 
 if __name__ == "__main__":
@@ -258,11 +270,13 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if args.regenerate:
+        before = load_manifest(args.manifest)
         new_manifest = regenerate_manifest(args.manifest)
         with open(args.manifest, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
             json.dump(new_manifest, f, indent=2)
             f.write("\n")
-        print(f"re-froze {args.manifest} ({len(new_manifest['files'])} files)")
+        verb = "already frozen, unchanged:" if new_manifest == before else "re-froze"
+        print(f"{verb} {args.manifest} ({len(new_manifest['files'])} files)")
         sys.exit(0)
 
     negs = verify_manifest(args.manifest)
