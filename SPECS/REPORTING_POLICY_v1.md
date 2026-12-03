@@ -1,5 +1,5 @@
 # REPORTING_POLICY_v1
-Version: 1.1.0
+Version: 1.2.0
 Status: DRAFT
 
 Required outputs:

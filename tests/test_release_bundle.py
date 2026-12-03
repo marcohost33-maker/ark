@@ -7,7 +7,10 @@ Contract: SPECS/ARCHIVE_CONFORMANCE_v1.md, "Release bundle". Covered here:
 * the repository's bundle equals the committed digest pin on every CI platform;
 * a consumer rehearsal: verify, unpack, run the unpacked tools, rebuild the same bytes;
 * a negative matrix: every tampered or non-canonical archive is refused with its NEG ID,
-  including every single-byte change of a valid bundle.
+  including every single-byte change of a valid bundle (with the expected digest; without
+  it, every change outside the manifest's ``created_utc`` member, which no hash binds);
+* the claim ceiling: what the closed-world check alone does not bind, and that the expected
+  digest does.
 """
 from __future__ import annotations
 
@@ -330,6 +333,63 @@ def test_unsafe_member_path_is_refused(members, name):
     assert negs(archive) == [rb.NEG_UNSAFE]
 
 
+# SemVer build metadata (VERSIONING_POLICY section 1): the manifest name then holds a "+".
+def _self_consistent(version: str, extra: dict[str, bytes] | None = None) -> bytes:
+    """A complete, canonical bundle of a small tree released as ``version``."""
+    stem = rb.bundle_stem(version)
+    tree = {"LICENSE": b"text\n", "VERSION": (version + "\n").encode("ascii"), **(extra or {})}
+    manifest = {
+        "artifact": stem,
+        "files": [{"path": p, "sha256": rb.sha256_hex(d), "bytes": len(d)} for p, d in sorted(tree.items())],
+    }
+    return encode({**tree, rb.manifest_relpath(version): json.dumps(manifest).encode("utf-8")}, stem)
+
+
+@pytest.mark.parametrize("version", ["1.2.0", "1.2.0-rc.1", "1.2.0+build.1", "1.2.0-rc.1+a-b.7", "1.2.0+0"])
+def test_bundle_of_every_semver_form_verifies_and_extracts(tmp_path, version):
+    report = rb.verify_bundle_bytes(_self_consistent(version))
+    assert report.ok, report.details
+    assert report.version == version
+    root = rb.extract_bundle(report, tmp_path)
+    assert root.parent == tmp_path and (root / rb.manifest_relpath(version)).is_file()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "TOOLS/a+b.py",
+        "a+b/x.py",
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.2.json",  # manifest of another release
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json.bak",
+        "artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json/x",
+        "artifacts/FREEZE_SUMMARY_v1.2.0+build.1.md",
+        "docs/artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts/../artifacts/FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts//FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "artifacts\\FREEZE_MANIFEST_v1.2.0+build.1.json",
+        "+",
+    ],
+)
+def test_plus_is_refused_outside_the_bundles_own_manifest(path):
+    # The manifest lists the path and every digest fits: only the path rule can refuse it.
+    assert negs(_self_consistent("1.2.0+build.1", {path: b"x"})) == [rb.NEG_UNSAFE]
+
+
+@pytest.mark.parametrize(
+    "version",
+    [None, "", "1.2+a", "1.2.0+", "1.2.0+a+b", "1.2.0+a/b", "1.2.0+a/../b", "1.2.0+a\\b", "1.2.0+a b", "1.2.0+é", "1.2.0+a\n"],
+)
+def test_path_rule_opens_only_for_a_strict_semver_version(version):
+    # Called directly: the exception must not depend on the caller having checked the version.
+    assert rb.unsafe_path_reason(rb.manifest_relpath(version or "1.2.0+a"), version) is not None
+
+
+@pytest.mark.parametrize("rel", ["artifacts/FREEZE_MANIFEST_v1.2.0+a＋.json", "artifacts/FREEZE_MANIFEST_v1.2.0＋a.json"])
+def test_unicode_plus_is_not_a_plus(rel):
+    assert rb.unsafe_path_reason("artifacts/FREEZE_MANIFEST_v1.2.0+a.json", "1.2.0+a") is None  # positive control
+    assert rb.unsafe_path_reason(rel, "1.2.0+a") is not None
+
+
 @pytest.mark.parametrize("stem", ["ARK-Core_v1.0_freeze", "ARK-Core_v01.0.5_freeze", "ark", "ARK-Core_v1.0.5٠_freeze"])
 def test_top_level_directory_must_name_a_strict_semver_release(stem):
     try:
@@ -435,18 +495,86 @@ def test_reordered_duplicated_truncated_or_padded_archive_is_refused(bundle, mem
     assert negs(bytes(hidden)) == [rb.NEG_NONCANONICAL]
 
 
-def test_every_single_byte_change_of_a_valid_bundle_is_refused(bundle):
+def _unbound_span(bundle: bytes, members: dict[str, bytes]) -> range:
+    """Offsets of the bundled manifest's ``created_utc`` member, name and value as written.
+
+    Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check reads only ``artifact`` and
+    the ``files`` entries of the manifest, so a member it does not read is bound by no hash.
+    ``created_utc`` is the only such member a single-byte change can reach: an exhaustive
+    probe (2026-12-03, every bit of the bundled manifest) found accepted flips in its name
+    and in its value, and nowhere else.
+    """
+    manifest = members[MANIFEST_REL]
+    assert bundle.count(manifest) == 1  # the member's content sits once in the archive
+    value = json.loads(manifest)["created_utc"].encode("ascii")
+    needle = b'"created_utc": "' + value + b'"'
+    assert manifest.count(needle) == 1
+    start = bundle.index(manifest) + manifest.index(needle)
+    return range(start, start + len(needle))
+
+
+def test_every_single_byte_change_of_a_valid_bundle_is_refused(bundle, members):
     # Deterministic property: the whole first header, plus 400 seeded positions across
-    # the archive (headers, contents, block padding, end marker). No change may verify.
+    # the archive (headers, contents, block padding, end marker). With the expected digest
+    # no change may verify; without it, none outside the unbound created_utc member. The
+    # seeded positions depend on the bundle's length, so they move with every content
+    # change: the unbound span is excluded by its offsets, never by luck (it was hit once,
+    # 2026-12-03, in the end-to-end bump test's 1.3.0 copy: 6 of 8 bit flips there verify).
+    unbound = _unbound_span(bundle, members)
+    digest = rb.sha256_hex(bundle)
     rng = random.Random(0xA4C0)
     positions = list(range(rb.BLOCK)) + [rng.randrange(len(bundle)) for _ in range(400)]
-    accepted = []
+    accepted, accepted_with_digest = [], []
     for pos in positions:
         mutated = bytearray(bundle)
         mutated[pos] ^= 1 << rng.randrange(8)
-        if rb.verify_bundle_bytes(bytes(mutated)).ok:
+        if rb.verify_bundle_bytes(bytes(mutated), expect_sha256=digest).ok:
+            accepted_with_digest.append(pos)
+        if pos not in unbound and rb.verify_bundle_bytes(bytes(mutated)).ok:
             accepted.append(pos)
+    assert not accepted_with_digest, f"single-byte changes accepted against the digest at {accepted_with_digest}"
     assert not accepted, f"single-byte changes accepted at offsets {accepted}"
+
+
+@pytest.mark.parametrize(
+    ("offset", "byte"),
+    [(len('"created_utc": "') + 3, None), (1, ord("C"))],
+    ids=["freeze-time-digit", "member-name"],
+)
+def test_the_created_utc_member_is_bound_only_by_the_digest(bundle, members, offset, byte):
+    # The claim ceiling at byte level: a same-length change of created_utc (a digit of the
+    # year, or the member's name) keeps the bundle canonical and self-consistent, so the
+    # closed-world check alone accepts it; the expected digest (pin, attestation) refuses it.
+    pos = _unbound_span(bundle, members).start + offset
+    mutated = bytearray(bundle)
+    mutated[pos] = byte if byte is not None else ord("0") + (mutated[pos] - ord("0") + 1) % 10
+    assert bytes(mutated) != bundle
+    assert rb.verify_bundle_bytes(bytes(mutated)).ok
+    assert negs(bytes(mutated), expect_sha256=rb.sha256_hex(bundle)) == [rb.NEG_CHECKSUM]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda m: m,  # only the layout below changes
+        lambda m: {**m, "files": list(reversed(m["files"]))},
+        lambda m: {k: v for k, v in m.items() if k != "created_utc"},
+        lambda m: {**m, "note": "added"},
+        lambda m: {**m, "files": [{**e, "extra": 1} for e in m["files"]]},
+    ],
+    ids=["compact-layout", "entries-reordered", "created-utc-removed", "member-added", "entry-key-added"],
+)
+def test_the_manifest_is_bound_only_where_the_verifier_reads_it(bundle, members, edit):
+    # Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check reads the manifest's
+    # artifact value and each files entry's path, sha256 and bytes. A self-consistent bundle
+    # whose manifest differs anywhere else verifies without a digest; the digest refuses it.
+    # A stricter verifier changes this test together with the spec, never silently.
+    manifest = edit(json.loads(members[MANIFEST_REL]))
+    raw = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
+    data = rb.encode_members({f"{STEM}/{rel}": raw if rel == MANIFEST_REL else content for rel, content in members.items()})
+    assert data != bundle
+    assert rb.verify_bundle_bytes(data).ok
+    assert negs(data, expect_sha256=rb.sha256_hex(bundle)) == [rb.NEG_CHECKSUM]
 
 
 def test_oversized_archive_is_refused_without_parsing(monkeypatch, bundle):

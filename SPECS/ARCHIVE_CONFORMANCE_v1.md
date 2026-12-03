@@ -1,5 +1,5 @@
 # ARCHIVE_CONFORMANCE_v1
-Version: 1.1.0
+Version: 1.2.0
 Status: DRAFT
 
 Required checks:
@@ -40,6 +40,10 @@ ending in `.`, Windows device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`-`COM9`, 
 with or without extension, any case; `COM0`/`LPT0` because OneDrive and SharePoint refuse them),
 two paths that differ only in case, and a path that is both a file and a directory.
 
+One exception: `<VERSION>` may carry SemVer build metadata (`1.2.0+build.1`), so the release
+directory and exactly one member, the bundle's own `artifacts/FREEZE_MANIFEST_v<VERSION>.json`,
+may hold its `+`. The whole path must be equal to that name; `+` is refused in every other member.
+
 ### Verification (from the archive bytes alone, fail-closed)
 A verifier accepts a bundle only if all of the following hold; otherwise it reports the NEG ID
 and extracts nothing:
@@ -75,4 +79,9 @@ digest writes nothing, so the digest a release attests was part of the reviewed 
 Verification shows a bundle is canonical and internally consistent. It does not show who
 produced it: a self-consistent bundle with different content verifies too. Authenticity comes
 from outside the archive: the digest pin of the tagged commit, an expected digest, and the
-release job's build-provenance attestation over the bundle.
+release job's build-provenance attestation over the bundle. Inside the archive, the closed-world
+check reads two things from the bundled manifest: its `artifact` value and, for each `files`
+entry, `path`, `sha256` and `bytes`. The rest of the manifest is bound by no hash: the
+`created_utc` member (name and value, the freeze time), any further member or entry key, the
+order of members and entries, and the JSON layout. A bundle that differs only there verifies
+without a digest; only the expected digest refuses it.

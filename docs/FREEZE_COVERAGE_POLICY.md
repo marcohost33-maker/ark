@@ -49,6 +49,10 @@ python TOOLS/freeze_manifest.py --add TOOLS/new_tool.py tests/test_new_tool.py
 re-freezes every entry from the working tree. `--regenerate` also includes all currently
 required policy paths, so it can close a coverage gap after a new required file is added.
 
+Both are idempotent to the byte: `created_utc` is the time of the freeze, and it moves only
+when the frozen file list (paths, hashes, sizes) changes. Re-freezing an unchanged tree
+leaves the manifest, and therefore the pinned bundle digest, exactly as it was.
+
 ## Self-trust closure (Issue #9)
 
 Before this policy, `TOOLS/freeze_manifest.py` and the test files were unpinned: the gate

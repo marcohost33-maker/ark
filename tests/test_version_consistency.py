@@ -145,6 +145,27 @@ def test_bump_procedure_end_to_end(tmp_path):
     assert tests.returncode == 0, tests.stdout[-3000:]
 
 
+def test_bump_to_a_version_with_build_metadata(tmp_path):
+    """Section 1 allows strict SemVer, so build metadata must survive bump, pin, build, verify and gate."""
+    repo = _copy_repo(tmp_path)
+    new = _next(read_version(repo)) + "+build.1"
+    _add_release_notes(repo, new)
+    proc = _run(str(repo / "TOOLS" / "version_bump.py"), new, "--root", str(repo))
+    assert proc.returncode == 0, proc.stderr
+    assert version_drift(repo, new) == []
+    tool = str(repo / "TOOLS" / "release_bundle.py")
+    out = tmp_path / "dist"
+    build = _run("-I", tool, "--root", str(repo), "--out", str(out))
+    assert build.returncode == 0, build.stderr
+    bundle = out / f"ARK-Core_v{new}_freeze.tar"
+    verify = _run("-I", tool, "--verify", str(bundle), "--extract", str(tmp_path / "unpacked"))
+    assert verify.returncode == 0, verify.stderr
+    unpacked = tmp_path / "unpacked" / f"ARK-Core_v{new}_freeze"
+    assert (unpacked / "artifacts" / f"FREEZE_MANIFEST_v{new}.json").is_file()
+    gate = _run("-I", str(unpacked / "TOOLS" / "freeze_manifest.py"), cwd=unpacked)
+    assert gate.returncode == 0, gate.stdout + gate.stderr
+
+
 @pytest.mark.parametrize(
     "case",
     ["no-release-notes", "not-newer", "same", "invalid", "drift-before", "manifest-exists"],

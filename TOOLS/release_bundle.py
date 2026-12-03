@@ -49,7 +49,7 @@ from typing import Dict, List, Optional, Tuple
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import freeze_manifest  # noqa: E402  (integrity gate, stdlib only)
-from ark_semver import SEMVER_RE  # noqa: E402  (single SemVer grammar, stdlib only)
+from ark_semver import SEMVER_RE, is_semver  # noqa: E402  (single SemVer grammar, stdlib only)
 from release_gate import ReleaseGateError, read_version  # noqa: E402
 
 BLOCK = 512
@@ -107,17 +107,23 @@ def sha256_hex(data: bytes) -> str:
 
 
 # ------------------------------ canonical encoding ------------------------------ #
-def unsafe_path_reason(rel: str) -> Optional[str]:
+def unsafe_path_reason(rel: str, version: Optional[str] = None) -> Optional[str]:
     """Why ``rel`` is not an acceptable member path, or None.
 
     Accepted: ``/``-separated segments of ASCII letters, digits, ``.``, ``_``, ``-``.
     Refused: empty, ``.`` and ``..`` segments (traversal), a trailing dot and Windows
     device names (the file would land somewhere else or nowhere on Windows).
+
+    One exception: with ``version`` (a strict SemVer release), the path of that release's
+    own manifest may hold the ``+`` of SemVer build metadata. The whole path must be equal
+    to :func:`manifest_relpath`; ``+`` stays refused in every other member.
     """
     if not isinstance(rel, str) or not rel:
         return "empty path"
+    own_manifest = is_semver(version) and rel == manifest_relpath(version)
     for segment in rel.split("/"):
-        if not _SEGMENT_RE.fullmatch(segment):
+        checked = segment.replace("+", "") if own_manifest else segment
+        if not _SEGMENT_RE.fullmatch(checked):
             return f"segment {segment!a} outside [A-Za-z0-9._-]"
         if segment in (".", "..") or segment.endswith("."):
             return f"segment {segment!a} is a dot segment or ends with a dot"
@@ -296,7 +302,7 @@ def verify_bundle_bytes(data: bytes, expect_sha256: Optional[str] = None) -> Bun
         if top != stem:
             report._fail(NEG_UNSAFE, f"member {name!a} is outside {stem}/")
             return report
-        reason = unsafe_path_reason(rel)
+        reason = unsafe_path_reason(rel, report.version)
         if reason:
             report._fail(NEG_UNSAFE, f"member {name!a}: {reason}")
             return report

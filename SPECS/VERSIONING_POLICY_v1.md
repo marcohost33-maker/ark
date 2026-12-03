@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.1.0
+Version: 1.2.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
@@ -82,23 +82,31 @@ therefore needs a consumer migration plan and owner approval.
    with higher precedence than `VERSION` (semver.org section 11); no lockstep drift before the
    bump; the changelog section exists; no manifest or pin for `<NEW>` exists yet. A failure
    after the first write restores every touched file (read back) or reports
-   `ROLLBACK INCOMPLETE`; this is not crash-atomic, so run the bump in a clean checkout.
+   `ROLLBACK INCOMPLETE`; a path that did not exist before is removed only if the bump created it,
+   any other is kept and reported. New paths (manifest, pin) are created exclusively, so one that
+   is already taken stops the bump. A path that no longer holds what the bump left there was
+   changed by another writer: it is kept and reported, not overwritten. Each lockstep line is
+   rewritten at every occurrence of the old version as a whole token (not inside `1.2.10`,
+   `1.2.0-rc.1` or `1.2.0+build.1`). This is not crash-atomic and not a lock, so run the bump in
+   a clean, private checkout.
    `--check <V>` only reports drift against `<V>`. `tests/test_version_consistency.py` runs the
    whole procedure on a copy of the repository: bump, freeze gate, bundle build against the new
    pin, closed-world verify, release gate for `v<NEW>`, and the version-bound tests.
 3. After any later change before the tag: `python TOOLS/freeze_manifest.py --regenerate`, then
-   `python TOOLS/release_bundle.py --pin` (CI refuses a stale pin).
+   `python TOOLS/release_bundle.py --pin` (CI refuses a stale pin). A re-freeze without a change
+   to a frozen file leaves the manifest, and so the pin, byte-identical.
 4. Merge, then push the tag `v<VERSION>`; the release workflow runs the release gate
    (strict SemVer, tag ref, tag == `v<VERSION>`, manifest), the same ruff and compile checks
    as `ci.yml`, the full test suite and the freeze gate, then builds the release bundle (refused
    unless it equals the pinned digest) and attests bundle + SBOMs + manifest. Set the date of
    the changelog section in the same commit that is tagged, or leave "unreleased" and let the
    tag date stand.
+5. After the tag, the tagged `VERSION` is closed: its manifest and pin describe the attested
+   bundle and are never regenerated. The first later change to a frozen file starts the next
+   version (steps 1-2) before or in the same pull request; step 3 then applies to that version.
 
-## 6. Current state (2026-11-20)
-No tag exists. `VERSION` is `1.1.0` as a release candidate: `CHANGELOG.md` classifies the tree
-against the frozen origin zip (SHA `3f515f30...`, commit `b746b6d`) as MINOR, measured on the
-public surface (11 NEG IDs added, none removed or renamed; CLI flags only added; no schema
-changed; default exit-code contract unchanged), with several tightenings and exactly one
-verdict-loosening (#34: a run path with a trailing separator no longer REJECTs). Releasing it
-(merging the bump and pushing the tag `v1.1.0`) is the owner's decision.
+## 6. Current state (2026-12-02)
+`v1.1.0` is tagged (commit `6019b44`, 2026-11-22) and released. `VERSION` is `1.2.0` as a release
+candidate: MINOR because of one verdict-loosening (`NEG.ARCHIVE.UNSAFE_MEMBER`, SemVer build
+metadata in the bundle's own manifest path; `CHANGELOG.md`). Releasing it (merging the bump and
+pushing the tag `v1.2.0`) is the owner's decision.
