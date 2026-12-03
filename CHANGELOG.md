@@ -33,6 +33,12 @@ No NEG ID, CLI flag, schema or exit code changed.
   or bundle pin of unknown origin that appeared after that look was overwritten without a word, and a
   later failure deleted it and reported a full restore. Both paths are now created exclusively: a path
   that is already taken stops the bump and the file is kept (red at `main` 6f067d5, green after).
+- `version_bump`: the rollback restored every path the bump had written, also one another writer changed
+  after the bump's write (a replaced new pin, an edited lockstep file), and reported a full restore. The
+  bump now remembers the bytes it left at each path, as written, not read back (a read-back can pick up
+  a foreign write that lands right after the bump closed the file), and the rollback keeps and names a
+  path that no longer holds them (GPT-6.2 R2 NR-R2-ARK-01/02; red before, green after). A path a failed
+  tool step was writing is still the bump's own and is restored. Release tooling only.
 - `version_bump`: the rewrite of a lockstep line replaced every occurrence of the old version, so another
   number starting with it changed too (`ruff 0.15.18` became `0.16.08` for 0.15.1 -> 0.16.0). Now every
   occurrence that is the version as a whole token, and nothing else (`0.15.1-rc.1` and `0.15.1+build.2` are
@@ -40,6 +46,17 @@ No NEG ID, CLI flag, schema or exit code changed.
   only, never on `main`) left `AGENTS.md` naming the previous version's freeze manifest after a bump,
   because that line names the version twice; `version_drift` now refuses a stale manifest path on the `AGENTS.md`
   and `README.md` lockstep lines, and a lockstep line that does not name the old version stops the bump. Release tooling only.
+- `release_bundle` tests and `SPECS/ARCHIVE_CONFORMANCE_v1.md`: the single-byte property claimed that
+  every change of a valid bundle fails the closed-world check. A change inside the manifest's
+  `created_utc` member passes it, as the spec's claim ceiling allows: the check reads only the
+  manifest's `artifact` value and its `files` entries, so no hash binds that member; only the expected
+  digest does. Found when a bumped 1.3.0 copy moved a seeded position onto it. An exhaustive probe
+  (every bit of the bundled manifest, one seeded bit of every byte of every header block, every
+  byte of the end-of-archive padding) found accepted single-bit changes in that member's name and
+  value only. The test now requires every change to fail against the digest and every change
+  outside that member to fail without it; new tests pin the rest of the boundary (layout, order,
+  extra keys, a missing `created_utc`), and the spec names what the check reads. The verifier is
+  unchanged.
 - `freeze_manifest`: `--regenerate` and `--add` stamped a new `created_utc` even when no frozen file had
   changed. That changed the manifest bytes and so the pinned bundle digest without any content change.
   A re-freeze of unchanged content now leaves the manifest byte-identical; a changed file list still gets

@@ -431,6 +431,48 @@ def test_rollback_keeps_an_existing_file_someone_else_changed_after_the_bump_wro
     assert after == before
 
 
+def test_rollback_keeps_a_file_someone_else_wrote_right_after_the_bump_closed_it(tmp_path, monkeypatch):
+    # The window between the bump's own write and any read-back of it: the bump must remember
+    # the bytes it meant to write, not whatever the path holds a moment later.
+    repo, _, new = _prepare(tmp_path)
+    before = _snapshot(repo)
+    rel = "CITATION.cff"
+    real_open = open
+
+    class _ThenForeign:
+        def __init__(self, fh):
+            self._fh = fh
+
+        def __enter__(self):
+            return self._fh.__enter__()
+
+        def __exit__(self, *exc):
+            result = self._fh.__exit__(*exc)
+            (repo / rel).write_bytes(FOREIGN)  # lands once the bump has closed the file
+            return result
+
+    def racing_open(file, mode="r", *args, **kwargs):
+        fh = real_open(file, mode, *args, **kwargs)
+        return _ThenForeign(fh) if Path(file) == repo / rel and mode in ("w", "x") else fh
+
+    real_tool = version_bump._run_tool
+
+    def tool(root, *args):
+        if args == ("release_bundle.py", "--pin"):
+            raise version_bump.BumpError("injected")
+        real_tool(root, *args)
+
+    monkeypatch.setattr(version_bump, "open", racing_open, raising=False)
+    monkeypatch.setattr(version_bump, "_run_tool", tool)
+    with pytest.raises(version_bump.BumpError) as info:
+        version_bump.bump(repo, new)
+    msg = str(info.value)
+    assert "ROLLBACK INCOMPLETE" in msg and f"{rel}: changed during the bump by someone else, preserved" in msg
+    after = _snapshot(repo)
+    assert after.pop(rel) == FOREIGN and before.pop(rel) != FOREIGN
+    assert after == before
+
+
 def test_rollback_still_restores_what_a_failed_tool_step_left_half_written(tmp_path, monkeypatch):
     # Positive control: a path the failing step itself was writing is the bump's own, whatever it holds.
     repo, _, new = _prepare(tmp_path)

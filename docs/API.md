@@ -247,4 +247,7 @@ bump(root: Path, new: str) -> list[str]                             # raises Bum
 ```
 Refuses, writing nothing, when `NEW` is not strict SemVer, does not outrank `VERSION`, the tree has
 lockstep drift, `CHANGELOG.md` lacks a `## [NEW]` section, or a manifest/pin for `NEW` already exists.
+New paths are created exclusively. A failure after the first write restores what the bump wrote;
+a path another writer created or changed in the meantime is kept and named in `ROLLBACK INCOMPLETE`
+(a check before each restore, not a lock: run it in a clean, private checkout).
 Exit codes: 0 bumped (or `--check` clean), 1 refused/failed/drift, 2 usage error.

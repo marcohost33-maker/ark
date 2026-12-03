@@ -33,7 +33,8 @@ step whose job is to write it); one that appeared otherwise is kept and named, b
 the bump cannot prove whose file it is (GPT-6 R5, NR-ARK-R5-001). For the same reason
 new paths are created exclusively: one that is already taken stops the bump, also when it
 appeared after the precondition check, and the rollback keeps (and names) a path that no
-longer holds what the bump left there (GPT-6.2 R2, NR-R2-ARK-01/02). That is in-process best effort, not a crash-atomic transaction and not a lock: run the bump in a clean
+longer holds what the bump left there (GPT-6.2 R2, NR-R2-ARK-01/02). That is in-process
+best effort, not a crash-atomic transaction and not a lock: run the bump in a clean
 checkout, where ``git status`` shows anything a killed process left behind.
 
 The lockstep rules live here, in :func:`version_drift`; ``tests/test_version_consistency.py``
@@ -280,7 +281,9 @@ def bump(root: Path, new: str) -> List[str]:
         in_flux.add(rel)
         with open(root / rel, mode, encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-        witness[rel] = (root / rel).read_bytes()
+        # The bytes the bump meant to write (newline="\n" translates nothing), not a read-back:
+        # a foreign write between the write and a read-back would otherwise count as ours.
+        witness[rel] = text.encode("utf-8")
         in_flux.discard(rel)
 
     def create_new(rel: str, text: str) -> None:

@@ -83,12 +83,18 @@ therefore needs a consumer migration plan and owner approval.
    bump; the changelog section exists; no manifest or pin for `<NEW>` exists yet. A failure
    after the first write restores every touched file (read back) or reports
    `ROLLBACK INCOMPLETE`; a path that did not exist before is removed only if the bump created it,
-   any other is kept and reported. This is not crash-atomic, so run the bump in a clean checkout.
+   any other is kept and reported. New paths (manifest, pin) are created exclusively, so one that
+   is already taken stops the bump. A path that no longer holds what the bump left there was
+   changed by another writer: it is kept and reported, not overwritten. Each lockstep line is
+   rewritten at every occurrence of the old version as a whole token (not inside `1.2.10`,
+   `1.2.0-rc.1` or `1.2.0+build.1`). This is not crash-atomic and not a lock, so run the bump in
+   a clean, private checkout.
    `--check <V>` only reports drift against `<V>`. `tests/test_version_consistency.py` runs the
    whole procedure on a copy of the repository: bump, freeze gate, bundle build against the new
    pin, closed-world verify, release gate for `v<NEW>`, and the version-bound tests.
 3. After any later change before the tag: `python TOOLS/freeze_manifest.py --regenerate`, then
-   `python TOOLS/release_bundle.py --pin` (CI refuses a stale pin).
+   `python TOOLS/release_bundle.py --pin` (CI refuses a stale pin). A re-freeze without a change
+   to a frozen file leaves the manifest, and so the pin, byte-identical.
 4. Merge, then push the tag `v<VERSION>`; the release workflow runs the release gate
    (strict SemVer, tag ref, tag == `v<VERSION>`, manifest), the same ruff and compile checks
    as `ci.yml`, the full test suite and the freeze gate, then builds the release bundle (refused

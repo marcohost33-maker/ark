@@ -79,4 +79,9 @@ digest writes nothing, so the digest a release attests was part of the reviewed 
 Verification shows a bundle is canonical and internally consistent. It does not show who
 produced it: a self-consistent bundle with different content verifies too. Authenticity comes
 from outside the archive: the digest pin of the tagged commit, an expected digest, and the
-release job's build-provenance attestation over the bundle.
+release job's build-provenance attestation over the bundle. Inside the archive, the closed-world
+check reads two things from the bundled manifest: its `artifact` value and, for each `files`
+entry, `path`, `sha256` and `bytes`. The rest of the manifest is bound by no hash: the
+`created_utc` member (name and value, the freeze time), any further member or entry key, the
+order of members and entries, and the JSON layout. A bundle that differs only there verifies
+without a digest; only the expected digest refuses it.
