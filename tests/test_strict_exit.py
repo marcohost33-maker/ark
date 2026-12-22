@@ -114,7 +114,7 @@ def test_strict_review_exits_three(tmp_path, monkeypatch):
     run = _write_run(tmp_path / "run")
     real = vr.validate_run
 
-    def review(run_dir, policy=None):
+    def review(run_dir, policy=None, require_content_hash=False):
         report = real(run_dir, policy=policy)
         report["status"] = "REVIEW"
         return report

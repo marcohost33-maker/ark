@@ -1,6 +1,73 @@
 {
   "created_utc": "__NORMALIZED__",
-  "gate_results": [],
+  "gate_results": [
+    {
+      "gate": "kernel.files",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "files": [
+        "kernel.env.json",
+        "kernel.events.json",
+        "kernel.model.json",
+        "kernel.plan.json",
+        "kernel.schema.json"
+      ],
+      "gate": "kernel.structure",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "kernel.content_hash",
+      "mismatched": [],
+      "neg_ids": [],
+      "not_verified": [],
+      "result": "PASS",
+      "verified": [
+        "kernel.env.json",
+        "kernel.events.json",
+        "kernel.model.json",
+        "kernel.plan.json",
+        "kernel.schema.json"
+      ]
+    },
+    {
+      "gate": "plan.root_method",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "report.schema",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "registry.contracts",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "events",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "metrics",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "contradictions",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "provenance",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    }
+  ],
   "hard_fail": [],
   "known_issues": [],
   "metrics": [],

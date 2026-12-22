@@ -38,6 +38,10 @@ All keys are optional. The document is validated **before use** and fails closed
   `NEG.REPORT.SCHEMA_INVALID`) or any `NEG.KERNEL.*` id: such ids must never be
   softened by policy.
 
+The policy cannot demand or drop the content-hash check either: `--require-content-hash` is a
+parameter of the caller, because the producer of a run writes `policy.json`
+(`SPECS/KERNEL_CONTENT_HASH_v1.md`).
+
 The policy does not select the root-finding method; that is pinned per run in
 `kernel.plan.json` (`payload.root.METHOD`, see `SPECS/ROOT_FINDING_v1.md`).
 
@@ -46,8 +50,9 @@ The policy does not select the root-finding method; that is pinned per run in
 Report self-validation uses `Draft202012Validator` **plus** an explicit
 `FormatChecker`. Stock `jsonschema` only enforces `format: date-time` when the
 optional `rfc3339-validator` package is installed, so the check is registered here
-in-process (stdlib only, deterministic): a `date-time` value must parse as
-ISO-8601/RFC-3339 **with an explicit timezone offset**. `created_utc` is therefore
+in-process (stdlib only, deterministic): a `date-time` value must have the
+RFC 3339 form **with an explicit timezone offset** and name a real date (other ISO 8601 forms are
+refused since 1.3.0). `created_utc` is therefore
 genuinely enforced rather than silently accepted.
 
 The checker is **closed-world** (`FormatChecker(formats=())` + `date-time`, 2026-11-10):

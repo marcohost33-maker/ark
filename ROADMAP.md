@@ -1,17 +1,17 @@
 # ARK-Core — Roadmap
 
-> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-05. Abgeleitet aus dem Freeze-Stand v1.0.5.
+> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-22. Abgeleitet aus dem Freeze-Stand v1.0.5.
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.2.0 (Release-Kandidat, nicht getaggt; letzter Release v1.1.0):** 4 JSON-Schemas, 15 Specs,
+- **v1.3.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 4 JSON-Schemas, 16 Specs,
   6 deterministische Python-Validatoren (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`) + Integritäts-/Release-Tools
-  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.2.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.2.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `kernel_hash`, `release_sbom`, `release_bundle`,
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **546 passed, 1 skipped** (lokal 2026-12-03, Linux, py3.13) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **653 passed, 1 skipped** (lokal 2026-12-22, Linux, py3.13) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -88,11 +88,21 @@
   - Parser-Differenzial (Klasse #45): `normalize.py`, `normalize_v1_1.py`, `trusted_gate_pin.py` lesen Bundle und Identity-Policy mit `json.loads`; ein Bundle bzw. eine Policy mit doppeltem Schlüssel ergibt denselben `output_digest` und Exit 0. Nur der Pin läuft durch eine eigene strikte Grammatik (zweite Grammatik neben `TOOLS/ark_json.py`).
   - Veraltetes PASS bleibt liegen: unlesbare Eingabe (kaputtes JSON Exit 66, Nicht-UTF-8 und tiefe Verschachtelung Traceback Exit 1) lässt einen früheren akzeptierenden `--out` unangetastet; ersetzt wird er nur bei `TrustedPinError` (in `validate_run` seit #37 behoben).
   - Ausserhalb jedes Netzes: `integration/**` steht weder in der Freeze-Coverage-Policy noch im Release-Bundle noch im Struktur-Test der JSON-Grammatik (alle drei sind auf `TOOLS/` bzw. feste Globs begrenzt).
-- [ ] Folge für `main`, sobald Entscheidungscode ausserhalb `TOOLS/` einzieht (Owner-Entscheid über den Release-Umfang; ändert eingefrorene Dateien, also erst nach dem Tag `v1.2.0` als 1.3.0): Struktur-Test der JSON-Grammatik auf jede Nicht-Test-`.py` im Repo ausweiten; Freeze-Coverage um die neue Dateiklasse ergänzen oder den Ordner ausdrücklich als nicht ausgeliefert ausweisen.
+- [ ] Folge für `main`, sobald Entscheidungscode ausserhalb `TOOLS/` einzieht (Owner-Entscheid über den Release-Umfang; ändert eingefrorene Dateien): Struktur-Test der JSON-Grammatik auf jede Nicht-Test-`.py` im Repo ausweiten; Freeze-Coverage um die neue Dateiklasse ergänzen oder den Ordner ausdrücklich als nicht ausgeliefert ausweisen.
+
+## Phase 7 — Kein PASS ohne Prüfung (1.3.0, 2026-12-22)
+Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklassen, je am eigenen Code gesucht.
+- [x] **`content_hash` war nur Zierde:** geänderter Payload unter altem Hash oder unter `"x"` -> ACCEPT, Exit 0; keiner der fünf Beispiel-Hashes passte zu seiner Datei. Jetzt definiertes, nachrechenbares Verfahren (`SPECS/KERNEL_CONTENT_HASH_v1.md`, RFC 8785 + SHA-256), falsche Angabe immer REJECT, unbekanntes Verfahren benannt und mit `--require-content-hash` REJECT. Kanonisierung gegen zwei fremde Implementierungen geprüft (Node.js: 1,5 Mio. Zahlen; `rfc8785`: 120 000 Dokumente; 6 Referenzdateien des JCS-Projekts): 0 Abweichungen.
+- [x] **ACCEPT sagte nicht, was geprüft wurde:** `gate_results` war immer `[]`. Jetzt je Katalogschritt PASS/FAIL/NOT_VERIFIED/NOT_APPLICABLE/NOT_EVALUATED; leerer Input ist nie PASS.
+- [x] **Befunde, die nie feuern können:** jede NEG-ID des Run-Gates hat einen auslösenden Test; 13 zugeordnete, aber von keinem Werkzeug gemeldete IDs stehen in `SPECS/NEG_SEVERITY_MAPPING_v1.md`, Test hält die Liste aktuell.
+- [x] `date-time` ist RFC 3339 statt „was die Python-Version gerade parst“.
+- [x] „Kein Zufall, kein ML in `TOOLS/`“ ist ein Test (geschlossene Importliste) statt nur eine Regel.
+- [ ] Nächster Schritt: die 13 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Vorschlag: `NEG.BASELINE.*` zuerst, weil `kernel.baseline.json` schon einen Vertrag hat.
 
 ## Offen / zu entscheiden
-- **Release 1.2.0 freigeben** (Owner): `v1.1.0` ist seit 2026-11-22 getaggt (`6019b44`). Der Kandidat 1.2.0 ist inhaltlich vollständig (Phase 5b); offen ist nur der Tag `v1.2.0`. Danach ist 1.2.0 geschlossen (VERSIONING_POLICY §5 Schritt 5), jede weitere Änderung an eingefrorenen Dateien startet 1.2.1/1.3.0.
-- Unabhängiges `gh attestation verify` für `v1.1.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
+- **Release 1.3.0 freigeben** (Owner): Merge, dann Tag `v1.3.0`. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
+- Unabhängiges `gh attestation verify` für `v1.1.0`/`v1.2.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.

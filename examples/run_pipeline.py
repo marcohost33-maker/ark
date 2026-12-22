@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "TOOLS"))
 
+import ark_json  # noqa: E402
 import validate_run as vr  # noqa: E402
 from jsonschema import Draft202012Validator  # noqa: E402
 from provenance_validate import validate_prov_min  # noqa: E402
@@ -30,8 +31,7 @@ SCHEMAS = os.path.join(ROOT, "SCHEMAS")
 
 
 def _read_json(path: str) -> dict:
-    with open(path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    return ark_json.load_path(path)  # the same JSON grammar as the gate (I-JSON)
 
 
 def _validator(schema_name: str) -> Draft202012Validator:

@@ -1,0 +1,26 @@
+{
+  "name": "kernel_hash_verified",
+  "inputs": {
+    "kernel": {
+      "content_hash": "jcs-sha256:d43d96ff429ca8abbc7de370344098d6bd0754f045b0d005301cebeb387d7906",
+      "version": "1.0.0",
+      "payload": {
+        "slope": 2.5,
+        "ä": "€",
+        "a": 1.0
+      }
+    },
+    "require_content_hash": true
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "content_hash_state": "VERIFIED"
+    }
+  },
+  "tags": [
+    "kernel_hash",
+    "positive"
+  ]
+}

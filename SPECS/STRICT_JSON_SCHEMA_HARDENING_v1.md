@@ -1,12 +1,13 @@
 # STRICT_JSON_SCHEMA_HARDENING_v1
-Version: 1.2.0
+Version: 1.3.0
 Status: DRAFT
 
 Recommended hardening rules:
 - additionalProperties: false on closed objects
 - minLength/minItems where sensible
 - enum for constrained strings
-- format: date-time for timestamps
+- format: date-time for timestamps: the RFC 3339 section 5.6 form, not any ISO 8601 form (no basic
+  format, week date, missing seconds or `+0000`). A leap second (`:60`) is refused
 - use JSON Schema 2020-12 consistently
 
 ## Input grammar: I-JSON (normative, 2026-11-20)

@@ -1,5 +1,5 @@
 # REPORTING_POLICY_v1
-Version: 1.2.0
+Version: 1.3.0
 Status: DRAFT
 
 Required outputs:
@@ -23,3 +23,31 @@ CLI exit codes (validate_run):
   - 3 = REVIEW
 - Any status outside the gate_report status enum maps to 1 (fail-closed).
 - Golden vectors: TESTVECTORS/exit/*.json (`expected.outputs.strict_exit`).
+
+## Gate results (normative)
+A verdict covers only what was looked at. `gate_results` therefore names every step of
+`SPECS/ALGORITHM_CATALOG_v1.md`, always in the same order, and what became of it:
+
+| `gate` | Catalog step |
+|---|---|
+| `kernel.files`, `kernel.structure`, `kernel.content_hash`, `plan.root_method` | 1 validate kernels |
+| `report.schema` | 9 self-schema validation |
+| `registry.contracts`, `events`, `metrics`, `contradictions`, `provenance` | 2-6, performed by other tools |
+
+Severity mapping and report generation (7, 8) are the act of writing the report. Each entry has
+`gate`, `result` and `neg_ids` (sorted, unique); `kernel.structure` adds `files`,
+`kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names).
+
+| `result` | Meaning |
+|---|---|
+| `PASS` | the check ran on at least one object and found nothing |
+| `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
+| `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
+| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies) |
+| `NOT_EVALUATED` | the check did not run, because its input is missing or it is another tool's step |
+
+- The union of all `neg_ids` equals the findings of the report, except `NEG.POLICY.UNREADABLE`,
+  which is raised before any gate runs.
+- `ACCEPT` says nothing about a gate that is not `PASS`. A consumer that relies on a step requires
+  `PASS` for that gate, and treats an absent gate like `NOT_EVALUATED`.
+- `gate_results` states coverage; the status is still derived from the findings alone.

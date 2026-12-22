@@ -1,5 +1,5 @@
 # NEG_SEVERITY_MAPPING_v1
-Version: 1.2.0
+Version: 1.3.0
 Status: DRAFT
 
 Central mapping from NEG IDs to severity:
@@ -33,3 +33,28 @@ Reported by the release-bundle verifier (`SPECS/ARCHIVE_CONFORMANCE_v1.md`, "Rel
 `NEG.ARCHIVE.UNSAFE_MEMBER` for a non-regular member, an unsafe member path or an oversized
 archive. Both are HARD_FAIL in every mode (listed explicitly, not left to the strict-mode
 default for unknown IDs).
+
+## NEG.KERNEL.HASH_MISMATCH, NEG.KERNEL.HASH_UNVERIFIABLE (content hash)
+Reported by the run gate (`SPECS/KERNEL_CONTENT_HASH_v1.md`): `HASH_MISMATCH` when a `jcs-sha256`
+claim is not confirmed by recomputing it (always checked), `HASH_UNVERIFIABLE` when the caller
+requires a verified hash and the value belongs to an undefined scheme. Both are HARD_FAIL and
+non-downgradable through the `NEG.KERNEL.` prefix.
+
+## Declared, not emitted
+These IDs have a severity, but no tool in `TOOLS/` reports them. The mapping serves callers that do
+their own checks; the absence of such an ID in a report of `validate_run` means that nobody looked.
+`tests/test_gate_coverage.py` keeps the list equal to the code.
+
+- `NEG.ARCHIVE.SCHEMATRON_FAIL`
+- `NEG.ARCHIVE.SCHEMA_FAIL`
+- `NEG.BASELINE.INCOMPATIBLE_VERSION`
+- `NEG.BASELINE.INVALID_METRIC_SNAPSHOT`
+- `NEG.BASELINE.INVALID_SCOPE`
+- `NEG.BASELINE.MULTIPLE_MATCHES`
+- `NEG.BASELINE.NOT_FOUND`
+- `NEG.BASELINE.REGISTRY_MISMATCH`
+- `NEG.EVENT.BOUNDARY_UNSTABLE`
+- `NEG.EVENT.HYSTERESIS_REQUIRED`
+- `NEG.EVENT.MERGE_AMBIGUOUS`
+- `NEG.EVENT.NO_BRACKET`
+- `NEG.EVENT.SHORT_WINDOW`
