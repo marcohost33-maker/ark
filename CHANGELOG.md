@@ -10,7 +10,56 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
-## [1.2.0] - unreleased
+## [1.3.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled
+`gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; exit codes changed
+only for output that cannot be written and for an empty `--policy` (see Fixed).
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.
+  Values of any other form keep their verdict, unless the caller passes `--require-content-hash`.
+- `format: date-time`: ISO 8601 forms outside RFC 3339 (see Fixed).
+- `validate_run --policy ""` (an unset CI variable) is `NEG.POLICY.UNREADABLE`. Before, the option was dropped and
+  the `policy.json` of the run applied, whose waivers the caller wanted to exclude.
+- `validate_run`: `"payload": null` is `NEG.KERNEL.MISSING_PAYLOAD`. `{}` and `[]` keep passing.
+- `validate_run`: a plan with `payload.baseline_id` needs a matching, usable `kernel.baseline.json`. Before, the
+  member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT.
+
+### Added
+- `SPECS/KERNEL_CONTENT_HASH_v1.md` and `TOOLS/kernel_hash.py`: a defined, verifiable `content_hash`, SHA-256
+  over the RFC 8785 (JCS) encoding of the kernel without that member. Print, `--check`, `--write`.
+- `NEG.KERNEL.HASH_MISMATCH` (always checked) and `NEG.KERNEL.HASH_UNVERIFIABLE` (only with
+  `--require-content-hash` / `require_content_hash=True`); both HARD_FAIL and non-downgradable.
+- Kernel set digest: `validate_run --expect-kernel-set` / `expect_kernel_set=`, `kernel_hash --set` and
+  `NEG.KERNEL.SET_MISMATCH` (HARD_FAIL, non-downgradable). A `content_hash` cannot show that two kernels were
+  swapped, one was added, or one was changed and hashed again; a digest over names and hashes that the caller
+  got from outside the run can.
+- `NEG.BASELINE.NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE` and `INVALID_METRIC_SNAPSHOT` are now reported
+  by `validate_run` (gate `plan.baseline`). With them `REVIEW` and `ACCEPT_WITH_NOTES` are reachable.
+- `gate_results` of `validate_run`, until now always `[]`, names every catalog step with `PASS`, `FAIL`,
+  `NOT_VERIFIED`, `NOT_APPLICABLE` or `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`). `ACCEPT` no longer
+  hides that events, metrics, contradictions, provenance and registry are not checked by this tool.
+- Tests: number encoding against the SHA-256 the JCS project publishes for its ES6 test file, an expectation that
+  does not come from this repository.
+- Tests: every NEG ID of the run gate has an input that triggers it; IDs that are mapped but emitted by no
+  tool are listed in `SPECS/NEG_SEVERITY_MAPPING_v1.md`; `TOOLS/` may import only listed modules, so the rule
+  "no random, no ML" of `AGENTS.md` is a gate instead of a convention.
+
+### Fixed
+- `validate_run`: `content_hash` was only checked for presence. A run with a changed payload, under the old
+  hash or under `"x"`, was accepted with exit 0, and none of the five hashes in `examples/minimal_run`
+  matched its file. The example now carries verified hashes.
+- `format: date-time` was documented as RFC 3339 but accepted what `datetime.fromisoformat` accepts: basic
+  format, week dates, a space for `T`, missing minutes, `+0000`. That set also depends on the Python version.
+- `validate_run`: a stdout that cannot be written (`/dev/full`, closed pipe) ended in a traceback with exit 1, which
+  `--strict-exit` defines as REJECT. It is now a tool error: 2 with `--strict-exit`, 1 without. A path that stdout
+  cannot encode is printed with escapes instead of ending in exit 1. An unwritable stderr changes no exit code.
+- `validate_run`: a run directory whose name is not UTF-8 or holds a noncharacter gave a report that `ark_json`
+  itself refuses. Such names are now written with escapes.
+- `examples/run_pipeline.py` read JSON with Python's lax parser instead of `ark_json`.
+
+## [1.2.0] - 2026-12-05
 
 **Classification (VERSIONING_POLICY section 3): MINOR**, because of the one verdict-loosening below.
 No NEG ID, CLI flag, schema or exit code changed.

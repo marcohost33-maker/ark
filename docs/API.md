@@ -14,13 +14,16 @@ else any WARNING / KNOWN_ISSUE / WAIVED_ISSUE -> `ACCEPT_WITH_NOTES`, else `ACCE
 ## `validate_run` — run gate
 
 ```python
-validate_run(run_dir: str, policy: dict | None = None) -> dict   # gate report
+validate_run(run_dir: str, policy: dict | None = None,
+             require_content_hash: bool = False,
+             expect_kernel_set: str | None = None) -> dict       # gate report
 ```
-CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]`
+CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
+[--require-content-hash] [--expect-kernel-set DIGEST]`
 (default output `DIR/reports/gate_report.json`, prints the path). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
-to the output path, #33), when the report cannot be written, or when the
+to the output path, #33), when the report or its path on stdout cannot be written, or when the
 validator fails internally (e.g. a schema file is missing; traceback on stderr,
 no report). Exit 2 on a command-line usage error (argparse). A written report
 replaces any older one at that path. When no report is written, the CLI removes
@@ -34,18 +37,16 @@ signals the failure -- callers must check the exit code, not just the file.
 |---|---|
 | 0 | `ACCEPT` or `ACCEPT_WITH_NOTES` |
 | 1 | `REJECT` |
-| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), report not writable, internal failure (no report), or an argparse usage error |
+| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), report or stdout not writable, internal failure (no report), or an argparse usage error |
 | 3 | `REVIEW` |
 
 2 is argparse's own usage-error code, so every "the tool did not run cleanly"
 case shares it and never reads as a verdict (same split as linters such as
 Ruff: findings vs. tool failure). A status outside the schema enum maps to 1
 (fail-closed). The default stays unchanged so callers that read only the report
-keep working; switching the default is a later, separate decision. Note: with
-the current checks every NEG ID `validate_run` routes is non-downgradable (each
-policy lever on them is refused), so neither `REVIEW` (exit 3) nor
-`ACCEPT_WITH_NOTES` is reachable from its own findings yet; both are mapped so
-the contract holds once a downgradable check exists.
+keep working; switching the default is a later, separate decision. `REVIEW` (exit 3) comes from
+a selected baseline with a SOFT_FAIL finding, `ACCEPT_WITH_NOTES` from such a finding that a policy
+softens; every other NEG ID of this tool is non-downgradable, except `NEG.BASELINE.INCOMPATIBLE_VERSION`.
 
 Limits and caller rules:
 - Codes are produced by `main()`. A failure before it runs (interpreter cannot
@@ -68,6 +69,10 @@ release on `validate_run` MUST therefore:
 2. promote only on exit 0, never on 1, 2 or 3 (3 = REVIEW needs a human);
 3. additionally read the written report and require its `status` to be
    `ACCEPT` or `ACCEPT_WITH_NOTES` (the code and the report must agree).
+A consumer that relies on unchanged kernels additionally passes `--require-content-hash` or
+requires `PASS` for the gate `kernel.content_hash` (below). That does not notice a kernel that was
+changed and hashed again, swapped with another or added. A consumer who knows from a trusted place
+which kernels to expect passes `--expect-kernel-set` (`SPECS/KERNEL_CONTENT_HASH_v1.md`, section 4).
 A consumer that checks only the exit code of a call without `--strict-exit`
 fails open on REJECT. Making `--strict-exit` the default is a MAJOR change
 under `SPECS/VERSIONING_POLICY_v1.md` section 3 and an owner decision.
@@ -75,13 +80,19 @@ under `SPECS/VERSIONING_POLICY_v1.md` section 3 and an owner decision.
 **Input.** `run_dir/kernels/kernel.{model,plan,events,schema,env}.json`, each an
 object with `content_hash`, `version` (SemVer 2.0.0) and `payload`. The plan may
 pin the root-finding method as `payload.root.METHOD`; without `payload.root`
-the default is `brentq`, a present `root` must carry an allowlisted `METHOD`.
-Policy: `policy=None` loads `run_dir/policy.json` if present, else `{}`; an
+the default is `brentq`, a present `root` must carry an allowlisted `METHOD`. It may select the
+baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_POLICY_v1.md`).
+`expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
+Policy: `policy=None` (no `--policy`) loads `run_dir/policy.json` if present, else `{}`; an
 explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 
 **Output.** A report valid against `SCHEMAS/gate_report.schema.json`:
 `run_id`, `created_utc`, `status`, `hard_fail`, `soft_fail`, `warnings`,
 `known_issues`, `metrics`, `gate_results`.
+`gate_results` names every catalog step with `PASS`, `FAIL`, `NOT_VERIFIED`, `NOT_APPLICABLE` or
+`NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`, "Gate results"): `ACCEPT` covers only the gates
+that are `PASS`. Events, metrics, contradictions, provenance and registry are always
+`NOT_EVALUATED` here, because other tools check them.
 `run_id` is the last component of `run_dir` under the host path semantics
 (`os.path.normpath`): trailing separators are ignored, so `run`, `run/` and, on
 Windows, `run\` name the same run (#34). An empty `run_dir` keeps an empty id and
@@ -92,7 +103,11 @@ is therefore REJECTed by the report schema.
 | `NEG.KERNEL.MISSING_<NAME>` | a required kernel file is not stored under its EXACT (case-sensitive) name (always HARD, not routable) |
 | `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
 | `NEG.KERNEL.UNREADABLE` | kernel file is not valid UTF-8 I-JSON (duplicate member name, `NaN`/`Infinity`, surrogate or noncharacter: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`), not an object, or cannot be materialised (integer beyond the int-digit limit, nesting beyond the recursion limit); also when `kernels/` cannot be listed |
-| `NEG.KERNEL.MISSING_HASH` / `MISSING_VERSION` / `MISSING_PAYLOAD` | field missing or empty |
+| `NEG.KERNEL.MISSING_HASH` / `MISSING_VERSION` / `MISSING_PAYLOAD` | field missing or empty (`payload`: missing or `null`; `{}` is content) |
+| `NEG.KERNEL.HASH_MISMATCH` | `content_hash` claims the scheme `jcs-sha256`, but is malformed, differs from the recomputed value, or the kernel has no canonical form (`SPECS/KERNEL_CONTENT_HASH_v1.md`); always checked |
+| `NEG.KERNEL.HASH_UNVERIFIABLE` | only with `--require-content-hash`: `content_hash` is a value of another, undefined scheme. Without the flag the file is named under `not_verified` and on stderr |
+| `NEG.KERNEL.SET_MISMATCH` | only with `--expect-kernel-set`: names or contents of the kernel files are not the expected set, or the set has no digest |
+| `NEG.BASELINE.NOT_FOUND` / `INCOMPATIBLE_VERSION` / `INVALID_SCOPE` / `INVALID_METRIC_SNAPSHOT` | only if the plan selects a baseline, see `SPECS/BASELINE_POLICY_v1.md`; the last two are SOFT_FAIL |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
 | `NEG.ROOT.UNKNOWN_METHOD` | `kernel.plan.json` pins a malformed or non-allowlisted root method |
 | `NEG.REPORT.SCHEMA_INVALID` | the report fails its own schema (forces `REJECT`) |
@@ -235,6 +250,26 @@ load_path(path: str) -> Any      # UTF-8 file -> loads()
 Refused: duplicate object member names (after escape processing), `NaN`/`Infinity`/`-Infinity`,
 surrogate and noncharacter code points in names or strings. Every tool that decides on JSON uses it;
 contract: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md` "Input grammar".
+
+## `kernel_hash` — verifiable `content_hash` (RFC 8785)
+
+Contract: `SPECS/KERNEL_CONTENT_HASH_v1.md`. Stdlib only.
+
+```python
+content_hash(kernel: dict) -> str             # "jcs-sha256:<64 hex>", the present content_hash is ignored
+check(kernel: dict) -> tuple[str, str]        # (VERIFIED | MISMATCH | UNVERIFIABLE | MISSING, reason)
+canonical_bytes(value) -> bytes               # RFC 8785 encoding of a parsed I-JSON value
+set_digest({file name: content hash}) -> str  # digest of a set of kernels
+directory_set_digest(kernels_dir) -> str      # the same for the kernel files stored in a directory
+```
+`content_hash` and `canonical_bytes` raise `CanonicalizationError` (a `ValueError`) for a value without
+canonical form.
+CLI: `python TOOLS/kernel_hash.py [--check | --write] FILE...` prints, checks or stores the hash,
+`--set DIR...` prints the set digest. `--write` rewrites the file with 2-space indentation, and only if
+the hash changes; it follows a symbolic link, keeps the file mode and says on stderr when it replaces a
+`jcs-sha256` value that did not match. Exit 0 done / all
+verified; 1 `--check` found a hash that is not verified; 2 usage error or a file that cannot be
+read, parsed or hashed, or a stdout that cannot be written. A verified hash does not show who computed it (claim ceiling in the spec).
 
 ## `version_bump` — release procedure (VERSIONING_POLICY §5)
 

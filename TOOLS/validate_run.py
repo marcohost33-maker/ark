@@ -17,6 +17,7 @@ policy is ``{}`` and classification is identical to the pre-hardening tool.
 """
 import json
 import os
+import re
 from datetime import datetime, timezone
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
@@ -24,6 +25,8 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 # Official SemVer 2.0.0 regex, ASCII-only and anchored with \Z: one grammar for the
 # kernel check here and the release gate (TOOLS/ark_semver.py, ARK-EQ-01/02).
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
+import contradiction_rules
+import kernel_hash
 from ark_semver import SEMVER_RE
 from severity_mapping import classify_neg_id, is_non_downgradable
 
@@ -51,6 +54,26 @@ _STRICT_EXIT_BY_STATUS = {
 }
 
 
+# Gate results (SPECS/REPORTING_POLICY_v1.md): a verdict covers only what was looked at, so the
+# report names every step of ALGORITHM_CATALOG_v1 and what became of it.
+PASS = "PASS"
+FAIL = "FAIL"
+NOT_VERIFIED = "NOT_VERIFIED"
+NOT_APPLICABLE = "NOT_APPLICABLE"
+NOT_EVALUATED = "NOT_EVALUATED"
+RUN_GATES = ("kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
+             "plan.baseline", "report.schema")
+# Catalog steps this tool does not perform. ACCEPT says nothing about them.
+FOREIGN_GATES = ("registry.contracts", "events", "metrics", "contradictions", "provenance")
+
+# RFC 3339 section 5.6 ``date-time``. ``datetime.fromisoformat`` alone accepts other ISO 8601
+# forms (basic format, week dates, no minutes, ``+0000``), and its set grows with the Python version.
+_RFC3339_RE = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:[0-9]{2}(\.[0-9]+)?"
+    r"([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])\Z"
+)
+
+
 class PolicyError(ValueError):
     """Raised when a policy document is structurally invalid (fail-closed)."""
 
@@ -70,9 +93,15 @@ def read_json(path):
 
 
 def _check_date_time(value):
-    """RFC 3339 date-time check (timezone required). Raises ValueError if invalid."""
+    """RFC 3339 date-time check (timezone required). Raises ValueError if invalid.
+
+    The grammar decides the form, ``fromisoformat`` the calendar (no 30 February). A leap
+    second (``:60``), which RFC 3339 allows, stays refused: ``datetime`` cannot represent it.
+    """
     if not isinstance(value, str):
         return True  # non-strings are rejected by the schema's `type` keyword
+    if not _RFC3339_RE.match(value):
+        raise ValueError("not an RFC 3339 date-time (YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm))")
     text = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
     parsed = datetime.fromisoformat(text)  # raises ValueError on malformed input
     if parsed.tzinfo is None:
@@ -203,14 +232,43 @@ def check_root_plan(plan):
     return [] if isinstance(method, str) and method in ROOT_ALLOWED_METHODS else ["NEG.ROOT.UNKNOWN_METHOD"]
 
 
+def _is_metric_snapshot(value):
+    """What ``contradiction_rules`` can resolve: a non-empty map ``METRIC.*`` -> finite number."""
+    return isinstance(value, dict) and bool(value) and all(
+        name.startswith("METRIC.") and contradiction_rules._is_numeric_literal(number)
+        for name, number in value.items())
+
+
+def check_baseline(plan, baseline):
+    """``(selected, neg_ids)`` of the baseline pinned in ``kernel.plan.json`` (BASELINE_POLICY_v1).
+
+    Only a plan that names ``payload.baseline_id`` selects one ("no implicit baseline selection");
+    ``baseline`` is the parsed ``kernel.baseline.json`` or ``None``.
+    """
+    pin = plan.get("payload") if isinstance(plan, dict) else None
+    if not isinstance(pin, dict) or "baseline_id" not in pin:
+        return False, []
+    found = baseline.get("payload") if isinstance(baseline, dict) else None
+    wanted = pin["baseline_id"]
+    if not isinstance(wanted, str) or not wanted or not isinstance(found, dict) or found.get("baseline_id") != wanted:
+        return True, ["NEG.BASELINE.NOT_FOUND"]
+    neg = []
+    version = found.get("baseline_version")
+    if not isinstance(version, str) or not version or pin.get("baseline_version", version) != version:
+        neg.append("NEG.BASELINE.INCOMPATIBLE_VERSION")
+    if not found.get("baseline_scope"):
+        neg.append("NEG.BASELINE.INVALID_SCOPE")
+    if not _is_metric_snapshot(found.get("metric_snapshot")):
+        neg.append("NEG.BASELINE.INVALID_METRIC_SNAPSHOT")
+    return True, neg
+
+
 REQUIRED_KERNEL_FILES = (
     "kernel.model.json", "kernel.plan.json", "kernel.events.json", "kernel.schema.json", "kernel.env.json",
 )
 
 
-def _is_kernel_name(fn):
-    return fn.startswith("kernel.") and fn.endswith(".json")
-
+_is_kernel_name = kernel_hash.is_kernel_name
 
 # Spec-defined kernel names beyond the required five (BASELINE_POLICY_v1:
 # ``kernel.baseline.json``). Their exact spelling is enforced like the required
@@ -287,9 +345,60 @@ def check_kernel_payload(obj):
         neg.append("NEG.KERNEL.MISSING_VERSION")
     elif not isinstance(obj["version"], str) or not SEMVER_RE.match(obj["version"]):
         neg.append("NEG.KERNEL.INVALID_SEMVER")
-    if "payload" not in obj:
+    if obj.get("payload") is None:  # {} and [] are content, null is none
         neg.append("NEG.KERNEL.MISSING_PAYLOAD")
     return neg
+
+
+def check_content_hash(obj, require=False, recomputed=None):
+    """``(state, neg_ids)`` of ``content_hash`` (SPECS/KERNEL_CONTENT_HASH_v1.md).
+
+    A ``jcs-sha256`` claim is always recomputed. A value of an undefined scheme is a finding
+    only with ``require``. A missing value is reported by :func:`check_kernel_payload`.
+    """
+    if not isinstance(obj, dict):
+        return kernel_hash.MISSING, []
+    state, _reason = kernel_hash.check(obj, recomputed)
+    if state == kernel_hash.MISMATCH:
+        return state, ["NEG.KERNEL.HASH_MISMATCH"]
+    if state == kernel_hash.UNVERIFIABLE and require:
+        return state, ["NEG.KERNEL.HASH_UNVERIFIABLE"]
+    return state, []
+
+
+def _recompute(obj):
+    """Content hash of a parsed kernel, ``None`` if it is no object or has no canonical form."""
+    try:
+        return kernel_hash.content_hash(obj)
+    except kernel_hash.CanonicalizationError:
+        return None
+
+
+def _set_digest(hashes):
+    """Digest over ``{file name: content hash}``, ``None`` if a kernel has no hash or there is none."""
+    if not hashes or None in hashes.values():
+        return None
+    try:
+        return kernel_hash.set_digest(hashes)
+    except kernel_hash.CanonicalizationError:  # a file name that is not valid Unicode
+        return None
+
+
+def _gate(name, result, neg_ids=(), **details):
+    return {"gate": name, "result": result, "neg_ids": sorted(set(neg_ids)), **details}
+
+
+# What each gate reports besides result and neg_ids, as it stands before the gate ran.
+_GATE_MEMBERS = {
+    "kernel.files": {"ignored": []},
+    "kernel.structure": {"files": []},
+    "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
+    "kernel.set": {"digest": None},
+}
+
+
+def _foreign_gates():
+    return [_gate(name, NOT_EVALUATED) for name in FOREIGN_GATES]
 
 
 def _run_id(run_dir, _path=os.path):
@@ -311,10 +420,20 @@ def _run_id(run_dir, _path=os.path):
     raw = os.fspath(run_dir)
     if not raw:
         return ""
-    return _path.basename(_path.normpath(raw))
+    return kernel_hash.printable(_path.basename(_path.normpath(raw)))
 
 
-def validate_run(run_dir, policy=None):
+def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None):
+    """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
+
+    ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
+    set of kernels, names or contents is a REJECT. ``ValueError`` if it is not such a digest.
+
+    ``require_content_hash`` turns a ``content_hash`` that cannot be verified into a REJECT. It is
+    a parameter of the caller, not a policy key: the producer of the run writes ``policy.json``.
+    """
+    if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
+        raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
     policy = _resolve_policy(run_dir, policy)
     known_issue_ids = policy.get("known_issues", [])
     waived_issue_ids = policy.get("waivers", [])
@@ -322,6 +441,7 @@ def validate_run(run_dir, policy=None):
     soft_fail = []
     warnings = []
     known_issues = []
+    gate_results = []
     report = {
         "run_id": _run_id(run_dir),
         "created_utc": utc_now(),
@@ -331,7 +451,7 @@ def validate_run(run_dir, policy=None):
         "warnings": warnings,
         "known_issues": known_issues,
         "metrics": [],
-        "gate_results": [],
+        "gate_results": gate_results,
     }
 
     def route(neg_id):
@@ -355,7 +475,17 @@ def validate_run(run_dir, policy=None):
 
     # Missing / case-mismatched kernel files are structural HARD failures by definition.
     hard_fail.extend(check_kernel_files(run_dir, names))
+    shown = kernel_hash.printable
+    gate_results.append(_gate("kernel.files", FAIL if hard_fail else PASS, hard_fail,
+                              ignored=[shown(fn) for fn in names if not _is_kernel_name(fn)]))
 
+    structure_negs = []
+    hash_negs = []
+    hash_files = {"verified": [], "mismatched": [], "not_verified": []}
+    hashes = {}
+    root_negs = []
+    root_pinned = False
+    plan = baseline = None
     for fn in names:
         if _is_kernel_name(fn):
             try:
@@ -366,11 +496,55 @@ def validate_run(run_dir, policy=None):
                 # int-digit limit (int_max_str_digits); RecursionError covers
                 # nesting deeper than the interpreter's recursion limit.
                 obj = None
-            for neg in check_kernel_payload(obj):
-                route(neg)
+            found = check_kernel_payload(obj)
+            structure_negs += found
+            hashes[fn] = _recompute(obj)
+            state, hash_found = check_content_hash(obj, require_content_hash, hashes[fn])
+            hash_negs += hash_found
+            hash_files[{kernel_hash.VERIFIED: "verified", kernel_hash.MISMATCH: "mismatched"}.get(
+                state, "not_verified")].append(shown(fn))
+            found = found + hash_found
+            if fn == "kernel.baseline.json":
+                baseline = obj
             if fn == "kernel.plan.json":
-                for neg in check_root_plan(obj):
-                    route(neg)
+                plan = obj
+                payload = obj.get("payload") if isinstance(obj, dict) else None
+                root_pinned = isinstance(payload, dict) and "root" in payload
+                root_negs = check_root_plan(obj)
+                found = found + root_negs
+            for neg in found:
+                route(neg)
+
+    digest = _set_digest(hashes)
+    set_negs = [] if expect_kernel_set in (None, digest) else ["NEG.KERNEL.SET_MISMATCH"]
+    baseline_selected, baseline_negs = check_baseline(plan, baseline)
+    for neg in set_negs + baseline_negs:
+        route(neg)
+
+    kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
+    # "The plan pins nothing" can only be said of a plan that was read.
+    plan_known = isinstance(plan, dict) and plan.get("payload") is not None
+    # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
+    gate_results.append(_gate(
+        "kernel.structure",
+        FAIL if structure_negs else PASS if kernels else NOT_EVALUATED, structure_negs, files=kernels))
+    gate_results.append(_gate(
+        "kernel.content_hash",
+        FAIL if hash_negs else NOT_VERIFIED if hash_files["not_verified"] else PASS if kernels
+        else NOT_EVALUATED, hash_negs, **hash_files))
+    gate_results.append(_gate(
+        "kernel.set", FAIL if set_negs else NOT_EVALUATED if expect_kernel_set is None else PASS, set_negs,
+        digest=digest))
+    gate_results.append(_gate(
+        "plan.root_method",
+        FAIL if root_negs else PASS if root_pinned else NOT_APPLICABLE if plan_known
+        else NOT_EVALUATED, root_negs))
+    gate_results.append(_gate(
+        "plan.baseline",
+        FAIL if baseline_negs else PASS if baseline_selected else NOT_APPLICABLE if plan_known
+        else NOT_EVALUATED, baseline_negs))
+    gate_results.append(_gate("report.schema", PASS))
+    gate_results.extend(_foreign_gates())
 
     if hard_fail:
         report["status"] = "REJECT"
@@ -384,6 +558,8 @@ def validate_run(run_dir, policy=None):
     except ValidationError:
         report["status"] = "REJECT"
         report["hard_fail"].append("NEG.REPORT.SCHEMA_INVALID")
+        gate_results[RUN_GATES.index("report.schema")] = _gate(
+            "report.schema", FAIL, ["NEG.REPORT.SCHEMA_INVALID"])
     return report
 
 
@@ -406,12 +582,16 @@ def policy_unreadable_report(run_dir):
         "warnings": [],
         "known_issues": [],
         "metrics": [],
-        "gate_results": [],
+        # The policy is not a catalog step; no check ran, and the report says so.
+        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED, **_GATE_MEMBERS.get(name, {}))
+                         for name in RUN_GATES] + _foreign_gates(),
     }
     try:
         report_schema_validator().validate(report)
     except ValidationError:
         report["hard_fail"].append("NEG.REPORT.SCHEMA_INVALID")
+        report["gate_results"][RUN_GATES.index("report.schema")] = _gate(
+            "report.schema", FAIL, ["NEG.REPORT.SCHEMA_INVALID"])
     return report
 
 
@@ -451,8 +631,10 @@ def main(argv=None):
     3 REVIEW.
     """
     import argparse
-    import sys
     import traceback
+
+    def complain(text):
+        kernel_hash.emit(text, "stderr")  # a message that cannot be delivered does not change the exit code
 
     ap = argparse.ArgumentParser(description="ARK run-gate validator (deterministic).")
     ap.add_argument("--run", required=True)
@@ -469,23 +651,40 @@ def main(argv=None):
         help="Exit code carries the verdict: 0 ACCEPT/ACCEPT_WITH_NOTES, 1 REJECT, "
         "2 tool error, 3 REVIEW. Default: 0 whenever a report was written.",
     )
+    ap.add_argument(
+        "--require-content-hash",
+        action="store_true",
+        help="REJECT a kernel whose content_hash cannot be verified (scheme other than jcs-sha256). "
+        "A wrong jcs-sha256 value is always a REJECT.",
+    )
+    ap.add_argument(
+        "--expect-kernel-set",
+        metavar="DIGEST",
+        default=None,
+        help="REJECT unless the kernels (names and contents) are exactly the set with this digest, "
+        "taken from outside the run (TOOLS/kernel_hash.py --set DIR).",
+    )
     args = ap.parse_args(argv)
+    if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
+        # Also an empty value (an unset CI variable): it must not switch the check off.
+        ap.error(f"--expect-kernel-set: not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
     tool_error = EXIT_TOOL_ERROR if args.strict_exit else 1
     out = args.out or os.path.join(args.run, "reports", "gate_report.json")
     rc = 0
     try:
         try:
-            loaded_policy = load_policy(args.policy) if args.policy else None
-            report = validate_run(args.run, policy=loaded_policy)
+            loaded_policy = load_policy(args.policy) if args.policy is not None else None
+            report = validate_run(args.run, policy=loaded_policy,
+                                  require_content_hash=args.require_content_hash,
+                                  expect_kernel_set=args.expect_kernel_set)
         except PolicyError as exc:
-            print(f"validate_run: policy error -> REJECT: {exc}", file=sys.stderr)
+            complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run)
             rc = tool_error
     except Exception:  # noqa: BLE001 - a crash is a tool error, never a verdict
         # Without this an uncaught exception exits 1 (= REJECT under
         # --strict-exit) and leaves an older report -- possibly ACCEPT -- in place.
-        traceback.print_exc()
-        print("validate_run: internal error, no report written", file=sys.stderr)
+        complain(traceback.format_exc() + "validate_run: internal error, no report written")
         _discard_stale_report(out)
         return tool_error
     try:
@@ -495,10 +694,15 @@ def main(argv=None):
         with open(out, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, sort_keys=True)
     except Exception as exc:  # noqa: BLE001 - OSError, or a partial dump
-        print(f"validate_run: cannot write report {out}: {exc}", file=sys.stderr)
+        complain(f"validate_run: cannot write report {out}: {exc}")
         _discard_stale_report(out)
         return tool_error
-    print(out)
+    if not kernel_hash.emit(out):
+        complain("validate_run: cannot write to stdout")
+        return tool_error
+    unverified = [fn for gate in report["gate_results"] for fn in gate.get("not_verified", ())]
+    if unverified:
+        complain(f"validate_run: content_hash not verified: {', '.join(map(ascii, unverified))}")
     if args.strict_exit and rc == 0:
         return strict_exit_code(report["status"])
     return rc

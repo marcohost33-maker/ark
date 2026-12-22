@@ -1,5 +1,5 @@
 # REGISTRY_POLICY_v1
-Version: 1.2.0
+Version: 1.3.0
 Status: DRAFT
 
 Plugin/contract resolution policy:

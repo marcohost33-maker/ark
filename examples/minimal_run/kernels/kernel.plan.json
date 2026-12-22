@@ -1,9 +1,15 @@
 {
-  "content_hash": "sha256:3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c",
+  "content_hash": "jcs-sha256:e35529ae3a1a3fc38cc94e4c2cead7b41609c0cf4a2b76bc7eb5ef9e2283ac65",
   "version": "1.0.0",
   "payload": {
     "kind": "plan",
-    "steps": ["validate_run", "provenance_validate", "report_evidence_profile"],
-    "root": {"METHOD": "brentq"}
+    "steps": [
+      "validate_run",
+      "provenance_validate",
+      "report_evidence_profile"
+    ],
+    "root": {
+      "METHOD": "brentq"
+    }
   }
 }

@@ -4,16 +4,17 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.2.0 (Release-Kandidat, noch nicht getaggt; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 546 passed, 1 skipped (verifiziert lokal 2026-12-03, Linux, Python 3.13.18 venv; der Skip gilt nur als root: 0444-Datei bleibt schreibbar; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.3.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 729 passed, 1 skipped (verifiziert lokal 2026-12-22, Linux, Python 3.13.18 venv; der Skip gilt nur als root: 0444-Datei bleibt schreibbar; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
 - `SCHEMAS/` — 4 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector).
-- `SPECS/` — 15 Spezifikationen (Archive-Conformance, Baseline-Policy, Hysteresis-FSM, Provenance-Minimal,
+- `SPECS/` — 16 Spezifikationen (Archive-Conformance, Baseline-Policy, Hysteresis-FSM, Provenance-Minimal,
   Contradiction-Rules-DSL, Reporting-Policy, Strict-JSON-Schema-Hardening, …).
 - `docs/API.md` — Ein-/Ausgabe-Verträge aller Tools.
 - `TOOLS/` — 6 deterministische Python-Validatoren: `validate_run`, `provenance_validate`,
   `event_hysteresis`, `severity_mapping`, `root_finding`, `contradiction_rules`;
   plus `freeze_manifest` (Integritäts-Tool, NG-002-Gate), `release_gate` + `ark_semver` (Tag-/SemVer-Gate),
+  `kernel_hash` (prüfbarer `content_hash` je Kernel, RFC 8785 + SHA-256),
   `ark_json` (eine JSON-Grammatik, I-JSON/RFC 7493), `release_sbom` (Runtime- + Build-SBOM, ARK-R8-002),
   `release_bundle` (Release-Bundle = attestiertes Software-Subject, Closed-World-Verifier, ARK-R8-001) und
   `version_bump` (Release-Ablauf VERSIONING_POLICY §5 als ein Befehl).
@@ -30,6 +31,11 @@ Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack
 ## Quickstart
 ```bash
 python TOOLS/validate_run.py --help
+# Kernel-Hash setzen, dann ein Run-Gate, das geänderte oder nicht prüfbare Kernel ablehnt:
+python TOOLS/kernel_hash.py --write RUN/kernels/kernel.*.json
+python TOOLS/validate_run.py --run RUN --strict-exit --require-content-hash
+# Empfänger, der die erwarteten Kernel aus sicherer Quelle kennt (Ausgabe von: kernel_hash.py --set RUN/kernels):
+python TOOLS/validate_run.py --run RUN --strict-exit --expect-kernel-set jcs-sha256:...
 # Release-Bundle bauen (nur wenn es dem gepinnten Digest entspricht) und als Konsument prüfen:
 python TOOLS/release_bundle.py --out dist
 python TOOLS/release_bundle.py --verify "dist/ARK-Core_v$(cat VERSION)_freeze.tar" --extract ./unpacked

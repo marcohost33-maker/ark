@@ -1,5 +1,5 @@
 # ALGORITHM_CATALOG_v1
-Version: 1.2.0
+Version: 1.3.0
 Status: DRAFT
 
 This catalog defines the normative execution skeleton for ARK-Core:
