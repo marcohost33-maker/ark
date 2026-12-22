@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-22T20:19:40.681590+00:00",
+  "created_utc": "2026-12-22T20:30:02.053816+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "0fa629eea3c00a857a640931301aa051af1a17ff787a80c91b4fbd250fec849b",
-      "bytes": 15236
+      "sha256": "f82e51cce6604a1516b176e3106d4475798733a832f3fe4c9010b3d5d3d2f0f7",
+      "bytes": 15618
     },
     {
       "path": "LICENSE",
@@ -19,7 +19,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "ed83db258f5670237e235da73a86fc2ab0191ca1f0e6a41f24cecc3c237240ec",
+      "sha256": "2c87796c99833f14ca1d8fd5c656444593622d7366018ec2b3584a639931c689",
       "bytes": 3573
     },
     {
@@ -79,8 +79,8 @@
     },
     {
       "path": "SPECS/KERNEL_CONTENT_HASH_v1.md",
-      "sha256": "cb2c874502aa6a91849f2cba44b8fb11cfbc2177810583ba101206b1f4e87338",
-      "bytes": 4969
+      "sha256": "6506dccf1baded5ce0a0c2fcb91b5bbd6b23ee015cdb02f78a170fb32d0996b4",
+      "bytes": 5019
     },
     {
       "path": "SPECS/NEG_SEVERITY_MAPPING_v1.md",
@@ -99,8 +99,8 @@
     },
     {
       "path": "SPECS/REPORTING_POLICY_v1.md",
-      "sha256": "11bcc1a82c6ac320fc57d0629ce0cf86b91213e3a2f73bf90c57b1907d191ea9",
-      "bytes": 3178
+      "sha256": "c78be03c47373b6fab7f882c40b95df7d1f2183c55d1abca6c3e24ef4a0ea9d1",
+      "bytes": 3360
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -219,8 +219,8 @@
     },
     {
       "path": "TOOLS/ark_json.py",
-      "sha256": "615a6bcab51ea64be3e37a97aff94262ded7450aacdf5653997f74232c10793c",
-      "bytes": 3862
+      "sha256": "3b51fbb3d95db595eb3b355ac5bf00f5633dfb6ee4dad4038b309b9521490426",
+      "bytes": 3860
     },
     {
       "path": "TOOLS/ark_semver.py",
@@ -244,8 +244,8 @@
     },
     {
       "path": "TOOLS/kernel_hash.py",
-      "sha256": "ffb799864507fb9a8aec26fc99298c55c7df37ff9d0a50a349dd958ca265bcd2",
-      "bytes": 10916
+      "sha256": "47cd30179af18e04cf41cc5bfa25cfdc368800b16ea6844ac85fce97d60a1ee5",
+      "bytes": 12096
     },
     {
       "path": "TOOLS/provenance_validate.py",
@@ -279,8 +279,8 @@
     },
     {
       "path": "TOOLS/validate_run.py",
-      "sha256": "13ac5efbfcfc13d948c17ba98710b0019cb40b57aa067a8839f71d93e39e79bd",
-      "bytes": 31286
+      "sha256": "16c2fcb652ca1575fdac680b45963e539fbb62294c3dd046583b4bd399806db3",
+      "bytes": 31410
     },
     {
       "path": "TOOLS/version_bump.py",
@@ -299,8 +299,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "186d853192b2126a173b31a104f0f045c81a11e036e30c545e0d75b57397472d",
-      "bytes": 17453
+      "sha256": "799e1472ab4c709c415cc57f1a9995db9874895c7631515994189d591217f834",
+      "bytes": 17505
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -409,8 +409,8 @@
     },
     {
       "path": "tests/test_gate_coverage.py",
-      "sha256": "977ad4ecd2e53a5153c5976ff8fe4153b2ac0f87ecae446bf73d29b652e9765e",
-      "bytes": 15057
+      "sha256": "278f55fe8b2465ea28d9e2a1ddbb9c1bd436cc9ccb0ca3287a03333465d10841",
+      "bytes": 15544
     },
     {
       "path": "tests/test_hardening_wave2.py",
@@ -429,8 +429,8 @@
     },
     {
       "path": "tests/test_kernel_hash.py",
-      "sha256": "7aac9558882052122aa775ceca716f3550d605ebf79a846c3a4f718a0acf463e",
-      "bytes": 19776
+      "sha256": "b2e6218f84103cc63fe17716822def04a1b5ab0ab7f64d81303181ad4aca6de0",
+      "bytes": 20417
     },
     {
       "path": "tests/test_release_bundle.py",
@@ -459,8 +459,8 @@
     },
     {
       "path": "tests/test_strict_exit.py",
-      "sha256": "c1e62fe0cba440b521e7b53b1e44d90a8f410126d66917305a241437b911c84a",
-      "bytes": 9281
+      "sha256": "3f3f098d68deb210a7928ab4225ce06acae4aec83eca829bc5eeeb539eaf8efb",
+      "bytes": 12275
     },
     {
       "path": "tests/test_tool_behaviors.py",

@@ -336,6 +336,24 @@ def test_a_file_name_that_is_not_utf_8_still_gives_a_readable_report(tmp_path):
     assert vr._run_id("/x/run\udcff") == "run\\udcff"
 
 
+def test_printable_escapes_exactly_what_i_json_excludes():
+    text = "a\udcff\ufdd0\U0010ffff\\ \u00e4\U0001f600\n"
+    assert kh.printable(text) == "a\\udcff\\ufdd0\\U0010ffff\\ \u00e4\U0001f600\n"
+
+
+def test_a_failed_replace_leaves_no_temporary_file(tmp_path, monkeypatch):
+    path = _run(tmp_path) / "kernels" / MODEL
+    before = path.read_bytes()
+
+    def refuse(*_args):
+        raise PermissionError("target is locked")
+
+    monkeypatch.setattr(kh.os, "replace", refuse)
+    with pytest.raises(PermissionError):
+        kh._write(str(path), {"a": 1})
+    assert path.read_bytes() == before and not list(path.parent.glob("*.tmp"))
+
+
 # ------------------------------------ CLI ------------------------------------ #
 def _cli(tool: str, *args) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, str(ROOT / "TOOLS" / tool), *map(str, args)],

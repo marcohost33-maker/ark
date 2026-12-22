@@ -388,6 +388,15 @@ def _gate(name, result, neg_ids=(), **details):
     return {"gate": name, "result": result, "neg_ids": sorted(set(neg_ids)), **details}
 
 
+# What each gate reports besides result and neg_ids, as it stands before the gate ran.
+_GATE_MEMBERS = {
+    "kernel.files": {"ignored": []},
+    "kernel.structure": {"files": []},
+    "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
+    "kernel.set": {"digest": None},
+}
+
+
 def _foreign_gates():
     return [_gate(name, NOT_EVALUATED) for name in FOREIGN_GATES]
 
@@ -513,6 +522,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         route(neg)
 
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
+    # "The plan pins nothing" can only be said of a plan that was read.
+    plan_known = isinstance(plan, dict) and plan.get("payload") is not None
     # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
     gate_results.append(_gate(
         "kernel.structure",
@@ -526,11 +537,11 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         digest=digest))
     gate_results.append(_gate(
         "plan.root_method",
-        FAIL if root_negs else PASS if root_pinned else NOT_APPLICABLE if "kernel.plan.json" in kernels
+        FAIL if root_negs else PASS if root_pinned else NOT_APPLICABLE if plan_known
         else NOT_EVALUATED, root_negs))
     gate_results.append(_gate(
         "plan.baseline",
-        FAIL if baseline_negs else PASS if baseline_selected else NOT_APPLICABLE if "kernel.plan.json" in kernels
+        FAIL if baseline_negs else PASS if baseline_selected else NOT_APPLICABLE if plan_known
         else NOT_EVALUATED, baseline_negs))
     gate_results.append(_gate("report.schema", PASS))
     gate_results.extend(_foreign_gates())
@@ -572,7 +583,7 @@ def policy_unreadable_report(run_dir):
         "known_issues": [],
         "metrics": [],
         # The policy is not a catalog step; no check ran, and the report says so.
-        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED)
+        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED, **_GATE_MEMBERS.get(name, {}))
                          for name in RUN_GATES] + _foreign_gates(),
     }
     try:
@@ -620,8 +631,10 @@ def main(argv=None):
     3 REVIEW.
     """
     import argparse
-    import sys
     import traceback
+
+    def complain(text):
+        kernel_hash.emit(text, "stderr")  # a message that cannot be delivered does not change the exit code
 
     ap = argparse.ArgumentParser(description="ARK run-gate validator (deterministic).")
     ap.add_argument("--run", required=True)
@@ -660,19 +673,18 @@ def main(argv=None):
     rc = 0
     try:
         try:
-            loaded_policy = load_policy(args.policy) if args.policy else None
+            loaded_policy = load_policy(args.policy) if args.policy is not None else None
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
                                   expect_kernel_set=args.expect_kernel_set)
         except PolicyError as exc:
-            print(f"validate_run: policy error -> REJECT: {exc}", file=sys.stderr)
+            complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run)
             rc = tool_error
     except Exception:  # noqa: BLE001 - a crash is a tool error, never a verdict
         # Without this an uncaught exception exits 1 (= REJECT under
         # --strict-exit) and leaves an older report -- possibly ACCEPT -- in place.
-        traceback.print_exc()
-        print("validate_run: internal error, no report written", file=sys.stderr)
+        complain(traceback.format_exc() + "validate_run: internal error, no report written")
         _discard_stale_report(out)
         return tool_error
     try:
@@ -682,20 +694,15 @@ def main(argv=None):
         with open(out, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, sort_keys=True)
     except Exception as exc:  # noqa: BLE001 - OSError, or a partial dump
-        print(f"validate_run: cannot write report {out}: {exc}", file=sys.stderr)
+        complain(f"validate_run: cannot write report {out}: {exc}")
         _discard_stale_report(out)
         return tool_error
-    try:
-        print(kernel_hash.printable(out), flush=True)
-    except (OSError, ValueError) as exc:  # ValueError: a path the stream cannot encode
-        # An uncaught error here would exit 1 (= REJECT under --strict-exit). Python flushes stdout
-        # again on exit and would turn the code into 120, hence the null device.
-        print(f"validate_run: cannot write to stdout: {exc}", file=sys.stderr)
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    if not kernel_hash.emit(out):
+        complain("validate_run: cannot write to stdout")
         return tool_error
     unverified = [fn for gate in report["gate_results"] for fn in gate.get("not_verified", ())]
     if unverified:
-        print(f"validate_run: content_hash not verified: {', '.join(map(ascii, unverified))}", file=sys.stderr)
+        complain(f"validate_run: content_hash not verified: {', '.join(map(ascii, unverified))}")
     if args.strict_exit and rc == 0:
         return strict_exit_code(report["status"])
     return rc

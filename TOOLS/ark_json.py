@@ -36,7 +36,7 @@ class StrictJSONError(ValueError):
     """The text is JSON for Python but not I-JSON."""
 
 
-def _forbidden_code_point(text: str) -> str | None:
+def forbidden_code_point(text: str) -> str | None:
     for ch in text:
         cp = ord(ch)
         if 0xD800 <= cp <= 0xDFFF:
@@ -47,7 +47,7 @@ def _forbidden_code_point(text: str) -> str | None:
 
 
 def _check_string(text: str, where: str) -> None:
-    reason = _forbidden_code_point(text)
+    reason = forbidden_code_point(text)
     if reason:
         raise StrictJSONError(f"{reason} in {where}")
 

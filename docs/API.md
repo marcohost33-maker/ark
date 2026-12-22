@@ -83,7 +83,7 @@ pin the root-finding method as `payload.root.METHOD`; without `payload.root`
 the default is `brentq`, a present `root` must carry an allowlisted `METHOD`. It may select the
 baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_POLICY_v1.md`).
 `expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
-Policy: `policy=None` loads `run_dir/policy.json` if present, else `{}`; an
+Policy: `policy=None` (no `--policy`) loads `run_dir/policy.json` if present, else `{}`; an
 explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 
 **Output.** A report valid against `SCHEMAS/gate_report.schema.json`:
@@ -269,7 +269,7 @@ CLI: `python TOOLS/kernel_hash.py [--check | --write] FILE...` prints, checks or
 the hash changes; it follows a symbolic link, keeps the file mode and says on stderr when it replaces a
 `jcs-sha256` value that did not match. Exit 0 done / all
 verified; 1 `--check` found a hash that is not verified; 2 usage error or a file that cannot be
-read, parsed or hashed. A verified hash does not show who computed it (claim ceiling in the spec).
+read, parsed or hashed, or a stdout that cannot be written. A verified hash does not show who computed it (claim ceiling in the spec).
 
 ## `version_bump` — release procedure (VERSIONING_POLICY §5)
 

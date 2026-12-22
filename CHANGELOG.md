@@ -13,13 +13,15 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 ## [1.3.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled
-`gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; one exit code did
-(stdout failure, see Fixed).
+`gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; exit codes changed
+only for output that cannot be written and for an empty `--policy` (see Fixed).
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.
   Values of any other form keep their verdict, unless the caller passes `--require-content-hash`.
 - `format: date-time`: ISO 8601 forms outside RFC 3339 (see Fixed).
+- `validate_run --policy ""` (an unset CI variable) is `NEG.POLICY.UNREADABLE`. Before, the option was dropped and
+  the `policy.json` of the run applied, whose waivers the caller wanted to exclude.
 - `validate_run`: `"payload": null` is `NEG.KERNEL.MISSING_PAYLOAD`. `{}` and `[]` keep passing.
 - `validate_run`: a plan with `payload.baseline_id` needs a matching, usable `kernel.baseline.json`. Before, the
   member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT.
@@ -51,8 +53,9 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 - `format: date-time` was documented as RFC 3339 but accepted what `datetime.fromisoformat` accepts: basic
   format, week dates, a space for `T`, missing minutes, `+0000`. That set also depends on the Python version.
 - `validate_run`: a stdout that cannot be written (`/dev/full`, closed pipe) ended in a traceback with exit 1, which
-  `--strict-exit` defines as REJECT. It is now a tool error: 2 with `--strict-exit`, 1 without.
-- `validate_run`: a run directory whose name is not UTF-8 gave a report with a lone surrogate, which `ark_json`
+  `--strict-exit` defines as REJECT. It is now a tool error: 2 with `--strict-exit`, 1 without. A path that stdout
+  cannot encode is printed with escapes instead of ending in exit 1. An unwritable stderr changes no exit code.
+- `validate_run`: a run directory whose name is not UTF-8 or holds a noncharacter gave a report that `ark_json`
   itself refuses. Such names are now written with escapes.
 - `examples/run_pipeline.py` read JSON with Python's lax parser instead of `ark_json`.
 

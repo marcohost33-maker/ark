@@ -157,8 +157,11 @@ def test_root_method_gate_distinguishes_pinned_default_and_absent(tmp_path):
     assert _results(vr.validate_run(str(run)))["plan.root_method"] == "PASS"
     _put("kernel.plan.json", payload={}, content_hash="x")(run)
     assert _results(vr.validate_run(str(run)))["plan.root_method"] == "NOT_APPLICABLE"
-    (run / "kernels" / "kernel.plan.json").unlink()
-    assert _results(vr.validate_run(str(run)))["plan.root_method"] == "NOT_EVALUATED"
+    for unusable in ("{", '{"content_hash": "x", "version": "1.0.0"}', None):  # the last one: no plan at all
+        path = run / "kernels" / "kernel.plan.json"
+        path.unlink() if unusable is None else path.write_text(unusable, encoding="utf-8")
+        results = _results(vr.validate_run(str(run)))
+        assert results["plan.root_method"] == results["plan.baseline"] == "NOT_EVALUATED"
 
 
 def test_baseline_testvector(tmp_path):
@@ -235,6 +238,9 @@ def test_policy_failure_reports_that_no_check_ran(tmp_path):
     report = vr.policy_unreadable_report(str(tmp_path))
     _assert_consistent(report)
     assert _results(report)["kernel.files"] == "NOT_EVALUATED"
+    # Same members in every report: a consumer may read gate["digest"] without asking first.
+    full = vr.validate_run(str(EXAMPLE))
+    assert [set(g) for g in report["gate_results"]] == [set(g) for g in full["gate_results"]]
 
 
 def test_report_schema_failure_is_a_failed_gate():

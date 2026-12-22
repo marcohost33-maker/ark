@@ -159,9 +159,38 @@ def is_digest(value: Any) -> bool:
 
 
 def printable(name: str) -> str:
-    """``name`` as valid Unicode: a file name that is not UTF-8 reaches Python as lone surrogates,
-    which neither a UTF-8 stream nor an I-JSON report can hold."""
-    return name.encode("utf-8", "backslashreplace").decode("utf-8")
+    """``name`` with every code point escaped that an I-JSON report cannot hold.
+
+    A file name that is not UTF-8 reaches Python as lone surrogates; noncharacters are legal in it.
+    """
+    return "".join(
+        ch if ark_json.forbidden_code_point(ch) is None else ch.encode("unicode_escape").decode("ascii") for ch in name)
+
+
+def emit(text: str, name: str = "stdout") -> bool:
+    """Print a line to ``sys.stdout`` or ``sys.stderr``; ``False`` if it cannot be written.
+
+    An exit code is a verdict here, so a broken stream must not change it by accident: uncaught, the
+    error exits 1, and what stays in the buffer turns any code into 120 when Python flushes again on
+    exit, hence the null device. A stream that was closed before the start (``None``) takes nothing.
+    """
+    stream = getattr(sys, name)
+    if stream is None:
+        return True
+    try:
+        try:
+            print(text, file=stream, flush=True)
+        except UnicodeEncodeError:
+            print(text.encode(stream.encoding, "backslashreplace").decode(stream.encoding), file=stream, flush=True)
+    except (OSError, ValueError):
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, stream.fileno())
+            os.close(null)
+        except (OSError, ValueError):
+            pass  # not a real file (a test or an embedding caller replaced the stream)
+        return False
+    return True
 
 
 def set_digest(hashes: Dict[str, str]) -> str:
@@ -220,21 +249,21 @@ def _write(path: str, kernel: Dict[str, Any]) -> None:
     path = os.path.realpath(path)
     text = json.dumps(kernel, indent=2, ensure_ascii=False) + "\n"
     tmp = path + ".tmp"
-    with open(tmp, "x", encoding="utf-8", newline="\n") as fh:
-        try:
+    fh = open(tmp, "x", encoding="utf-8", newline="\n")
+    try:
+        with fh:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())  # the data before the rename, or a crash can leave an empty file
-            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        except BaseException:
-            fh.close()
-            os.remove(tmp)
-            raise
-    os.replace(tmp, path)
+        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        os.replace(tmp, path)
+    except BaseException:
+        os.remove(tmp)
+        raise
 
 
 def main(argv: List[str] | None = None) -> int:
-    """Exit 0 done / all verified, 1 a hash is not verified, 2 usage error or unusable file."""
+    """Exit 0 done / all verified, 1 a hash is not verified, 2 usage error, unusable file or stdout."""
     ap = argparse.ArgumentParser(description="Compute, check or store the content_hash of kernels.")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exit 1 unless every content_hash is verified")
@@ -246,29 +275,29 @@ def main(argv: List[str] | None = None) -> int:
     args = ap.parse_args(argv)
     rc = 0
     for path in args.files:
-        shown = printable(path)
         try:
             if args.set:
-                print(f"{directory_set_digest(path)}  {shown}")
+                rc = rc if emit(f"{directory_set_digest(path)}  {path}") else 2
                 continue
             kernel = _load(path)
             if args.check:
                 state, reason = check(kernel)
-                print(f"{state}  {shown}  {reason}")
-                if state != VERIFIED:
+                if not emit(f"{state}  {path}  {reason}"):
+                    rc = 2
+                elif state != VERIFIED:
                     rc = max(rc, 1)
                 continue
             value = content_hash(kernel)
             if args.write and kernel.get("content_hash") != value:
                 if check(kernel, value)[0] == MISMATCH:
                     # Rewriting is what --write is for, but it also buries the evidence of a change.
-                    print(f"kernel_hash: {shown}: replacing a {SCHEME} value that did not match", file=sys.stderr)
+                    emit(f"kernel_hash: {path}: replacing a {SCHEME} value that did not match", "stderr")
                 _write(path, {"content_hash": value, **{k: v for k, v in kernel.items() if k != "content_hash"}})
         except (OSError, ValueError, RecursionError) as exc:
-            print(f"kernel_hash: {shown}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            emit(f"kernel_hash: {path}: {type(exc).__name__}: {exc}", "stderr")
             rc = 2
             continue
-        print(f"{value}  {shown}")
+        rc = rc if emit(f"{value}  {path}") else 2
     return rc
 
 

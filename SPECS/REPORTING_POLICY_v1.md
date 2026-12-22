@@ -11,17 +11,18 @@ Reports must be self-validated against JSON Schema before a run is considered fi
 CLI exit codes (validate_run):
 - Default: 0 whenever a report was written, whatever its status; 1 when the policy cannot
   be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the report
-  cannot be written, or the validator fails internally (no report); 2 on a command-line
+  or its path on stdout cannot be written, or the validator fails internally (no report); 2 on a command-line
   usage error.
 - Whenever no report is written, an older report at the output path is removed where the
   file system allows it, so a stale verdict is never left behind silently.
 - Opt-in `--strict-exit` (issue #37): the exit code carries the verdict.
   - 0 = ACCEPT or ACCEPT_WITH_NOTES
   - 1 = REJECT
-  - 2 = tool error: policy not established (report still written, fail-closed), report not
-    writable, internal failure (no report), or a command-line usage error (argparse's own code)
+  - 2 = tool error: policy not established (report still written, fail-closed), report or
+    stdout not writable, internal failure (no report), or a command-line usage error (argparse's own code)
   - 3 = REVIEW
 - Any status outside the gate_report status enum maps to 1 (fail-closed).
+- A message that stderr cannot take is lost; the exit code stays the same.
 - Golden vectors: TESTVECTORS/exit/*.json (`expected.outputs.strict_exit`).
 
 ## Gate results (normative)
@@ -38,7 +39,8 @@ Severity mapping and report generation (7, 8) are the act of writing the report.
 `gate`, `result` and `neg_ids` (sorted, unique); `kernel.structure` adds `files`,
 `kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names), `kernel.files`
 adds `ignored` (entries of `kernels/` that are no kernel files and were not opened), `kernel.set` adds
-`digest` (string or `null`). A file name that is not valid Unicode is written with `\udcXX` escapes.
+`digest` (string or `null`). In file names and `run_id`, code points that
+I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
 | `result` | Meaning |
 |---|---|

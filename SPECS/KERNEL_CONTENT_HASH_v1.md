@@ -67,7 +67,7 @@ Section 4 closes the first two points for a caller who has the digest from outsi
 - **Subject:** every stored file whose name starts with `kernel.` and ends with `.json`, with its
   exact name. The hash is always the recomputed one, never the stored claim; a kernel with an
   undefined scheme is therefore covered as well. `type` separates the domains: a set digest is never
-  the `content_hash` of a kernel.
+  the `content_hash` of an object that has the `version` and `payload` of a kernel.
 - **No digest** exists when there is no such file, when one cannot be read or has no canonical form,
   or when a file name is not valid Unicode.
 - The run gate always reports the digest (`gate_results`, gate `kernel.set`, member `digest`).

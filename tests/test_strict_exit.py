@@ -207,17 +207,71 @@ def test_process_missing_schema_is_tool_error_end_to_end(tmp_path):
     assert not out.exists()
 
 
-@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+needs_dev_full = pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+
+
+def _run_tool(tool, *args, unbuffered=False, **streams):
+    # Set explicitly: many CI and cloud shells export PYTHONUNBUFFERED=1, which would hide the buffered case.
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
+    if unbuffered:
+        env["PYTHONUNBUFFERED"] = "1"
+    streams = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, **streams}
+    return subprocess.run([sys.executable, str(ROOT / "TOOLS" / tool), *map(str, args)], env=env, **streams)
+
+
+@needs_dev_full
 @pytest.mark.parametrize("flags, code", [([], 1), (["--strict-exit"], 2)])
 @pytest.mark.parametrize("unbuffered", [False, True])
 def test_a_failing_stdout_is_a_tool_error_not_a_verdict(tmp_path, flags, code, unbuffered):
     """Uncaught it was exit 1 (= REJECT) or, buffered, 120 on interpreter exit."""
     run = _write_run(tmp_path / "run")
-    # Set explicitly: many CI and cloud shells export PYTHONUNBUFFERED=1, which would hide the buffered case.
-    env = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
-    if unbuffered:
-        env["PYTHONUNBUFFERED"] = "1"
     with open("/dev/full", "w") as full:
-        done = subprocess.run([sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), *flags],
-                              stdout=full, stderr=subprocess.PIPE, text=True, env=env)
-    assert done.returncode == code and "cannot write to stdout" in done.stderr
+        done = _run_tool("validate_run.py", "--run", run, *flags, unbuffered=unbuffered, stdout=full)
+        both = _run_tool("validate_run.py", "--run", run, *flags, unbuffered=unbuffered, stdout=full, stderr=full)
+    assert done.returncode == both.returncode == code and b"cannot write to stdout" in done.stderr
+
+
+@needs_dev_full
+@pytest.mark.parametrize("skip, flags, code", [((), [], 0), ((), ["--strict-exit"], 0), (("plan",), ["--strict-exit"], 1)])
+@pytest.mark.parametrize("unbuffered", [False, True])
+def test_a_failing_stderr_does_not_change_the_exit_code(tmp_path, skip, flags, code, unbuffered):
+    run = _write_run(tmp_path / "run", skip=skip)  # its hashes are of an undefined scheme: a note on stderr
+    assert b"not verified" in _run_tool("validate_run.py", "--run", run, *flags).stderr
+    with open("/dev/full", "w") as full:
+        done = _run_tool("validate_run.py", "--run", run, *flags, unbuffered=unbuffered, stderr=full)
+    assert done.returncode == code
+
+
+@pytest.mark.skipif(os.name != "posix", reason="closes a file descriptor in the child")
+def test_a_closed_stderr_does_not_spill_into_stdout(tmp_path):
+    run = _write_run(tmp_path / "run")
+    done = _run_tool("validate_run.py", "--run", run, preexec_fn=lambda: os.close(2), stderr=None)
+    assert done.returncode == 0 and len(done.stdout.splitlines()) == 1
+
+
+@needs_dev_full
+@pytest.mark.parametrize("flags", [[], ["--check"], ["--set"]])
+@pytest.mark.parametrize("unbuffered", [False, True])
+def test_kernel_hash_reports_a_failing_stdout_as_a_usage_class_error(flags, unbuffered):
+    kernels = ROOT / "examples" / "minimal_run" / "kernels"
+    path = kernels if flags == ["--set"] else kernels / "kernel.env.json"
+    with open("/dev/full", "w") as full:
+        assert _run_tool("kernel_hash.py", *flags, path, unbuffered=unbuffered, stdout=full).returncode == 2
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="needs file names that are not UTF-8")
+@pytest.mark.parametrize("encoding, want", [("utf-8:surrogateescape", b"run\xff"), ("utf-8:strict", b"run\\udcff")])
+def test_the_printed_path_is_the_real_one_where_stdout_can_carry_it(tmp_path, monkeypatch, encoding, want):
+    run = _write_run(tmp_path / "run")
+    os.rename(run, os.fsencode(tmp_path) + b"/run\xff")
+    monkeypatch.setenv("PYTHONIOENCODING", encoding)
+    done = subprocess.run([sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run",
+                           os.fsencode(tmp_path) + b"/run\xff"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert done.returncode == 0 and done.stdout.startswith(os.fsencode(tmp_path) + b"/" + want + b"/")
+
+
+def test_an_empty_policy_option_does_not_fall_back_to_the_policy_of_the_run(tmp_path):
+    run = _write_run(tmp_path / "run")
+    out = tmp_path / "r.json"
+    assert _main(["--run", str(run), "--out", str(out), "--strict-exit", "--policy", ""]) == 2
+    assert json.loads(out.read_text(encoding="utf-8"))["hard_fail"] == [vr.POLICY_UNREADABLE]
