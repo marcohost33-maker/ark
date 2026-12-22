@@ -10,6 +10,14 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+### Added
+- `SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md` and `TESTVECTORS/research_contract/`: contract and vectors for the
+  Research Contract normalizer. Both are part of the freeze manifest, so the bundle pin of 1.3.0 changes from
+  `53c39d7f...` to a new digest. No ARK-Core verdict changes.
+- `integration/research_contract_v1/` (candidate, not in the freeze or the bundle): normalizers for v1.0 and v1.1
+  evidence. Every entry point overwrites `--out` with a REJECT before it reads an input, refuses an `--out` that is
+  one of its inputs, reads JSON only through `TOOLS/ark_json`, and accepts v1.1 evidence only with a pin.
+
 ## [1.3.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled

@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-22T22:57:15.232642+00:00",
+  "created_utc": "2026-12-22T23:43:09.950009+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "f82e51cce6604a1516b176e3106d4475798733a832f3fe4c9010b3d5d3d2f0f7",
-      "bytes": 15618
+      "sha256": "5f8ebdc1d22188e61cc46cbde9507b47abe02a4fa4565b8a56596c43dd9feedc",
+      "bytes": 16252
     },
     {
       "path": "LICENSE",
