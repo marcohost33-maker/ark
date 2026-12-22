@@ -235,23 +235,33 @@ def _say(record: Mapping[str, Any], stream: Any) -> None:
     print(json.dumps(record, sort_keys=True), file=stream)
 
 
+def _find_out(argv: Sequence[str]) -> tuple[Path | None, list[str]]:
+    """The last ``--out`` value of a command line argparse has refused, and all other tokens."""
+    out: str | None = None
+    rest: list[str] = []
+    tokens = iter(argv)
+    for token in tokens:
+        if token.startswith("--out="):
+            out = token.removeprefix("--out=") or out
+        elif token == "--out":
+            out = next(tokens, None) or out
+        else:
+            rest.append(token)
+    return (None if out is None else Path(out)), rest
+
+
 def _usage_failure(parser: Parser, argv: list[str], reason: str, extra: Mapping[str, Any] | None) -> int:
     """No run took place, so an earlier PASS in ``--out`` must not look like its result."""
     print(parser.format_usage(), end="", file=sys.stderr)
     record = reject_record(f"usage:{reason}", extra)
     _say(record, sys.stderr)
-    finder = Parser(add_help=False)
-    finder.add_argument("--out", type=Path)
-    try:
-        known, rest = finder.parse_known_args(argv)
-    except UsageError:
-        return EX_REJECT
-    if known.out is None:
+    out, rest = _find_out(argv)
+    if out is None:
         return EX_REJECT
     tokens = [*rest, *(token.split("=", 1)[1] for token in rest if "=" in token)]
     try:
-        check_output_path(known.out, [Path(token) for token in tokens if token])
-        _invalidate(known.out, record)
+        check_output_path(out, [Path(token) for token in tokens if token])
+        _invalidate(out, record)
     except (OutputError, OSError, ValueError) as exc:
         _say(reject_record(str(exc), extra), sys.stderr)
         return EX_OUTPUT

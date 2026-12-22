@@ -203,10 +203,12 @@ def test_wrong_shapes_in_a_bundle_are_a_reject_not_a_traceback(tmp_path):
         run.assert_rejected()
 
 
+@pytest.mark.parametrize("wrong", [["--no-such-option"], ["--no-such=1"], ["--out"], ["--ou", "x"], ["second-input"]],
+                         ids=lambda extra: extra[0])
 @pytest.mark.parametrize("tool", sorted(CLIS))
-def test_wrong_command_line_replaces_an_earlier_pass(tool, tmp_path):
+def test_wrong_command_line_replaces_an_earlier_pass(tool, wrong, tmp_path):
     run = Run(tool, tmp_path)
-    assert run(run.argv() + ["--no-such-option"]) == 2
+    assert run(run.argv() + wrong) == 2
     assert run.assert_rejected()["reason"].startswith("usage:")
 
 
