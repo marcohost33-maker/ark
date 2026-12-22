@@ -103,7 +103,7 @@ Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklasse
 - [ ] Nächster Schritt: die 9 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Für `baseline_type`, `selection_policy` und `created_utc` fehlt noch eine NEG-ID (Spec-Entscheid).
 
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Merge, dann Tag `v1.3.0`. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `main` (#55 ist gemergt). `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - Unabhängiges `gh attestation verify` für `v1.1.0`/`v1.2.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
