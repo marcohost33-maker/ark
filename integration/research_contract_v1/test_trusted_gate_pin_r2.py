@@ -12,6 +12,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import evidence_io  # noqa:E402
 import gate_input  # noqa:E402
 import trusted_gate_pin as r1  # noqa:E402
 import trusted_gate_pin_r2 as r2  # noqa:E402
@@ -91,35 +92,35 @@ class R2Tests(unittest.TestCase):
             self.assertIn("out-of-band-file-digest-mismatch", result.read_text())
 
     def test_06_duplicate_json_keys_rejected(self):
-        with self.assertRaisesRegex(r2.R2Error, "duplicate-member"):
-            r2.strict_json(b'{"a":1,"a":2}', max_bytes=100)
+        with self.assertRaisesRegex(evidence_io.InputError, "duplicate object member"):
+            evidence_io.parse(b'{"a":1,"a":2}', max_bytes=100)
 
     def test_07_nested_duplicate_json_keys_rejected(self):
-        with self.assertRaisesRegex(r2.R2Error, "duplicate-member"):
-            r2.strict_json(b'{"a":{"b":1,"b":2}}', max_bytes=100)
+        with self.assertRaisesRegex(evidence_io.InputError, "duplicate object member"):
+            evidence_io.parse(b'{"a":{"b":1,"b":2}}', max_bytes=100)
 
     def test_08_nonfinite_json_rejected(self):
         for src in (b'{"a":NaN}', b'{"a":Infinity}', b'{"a":1e9999}'):
-            with self.subTest(src=src), self.assertRaises(r2.R2Error):
-                r2.strict_json(src, max_bytes=100)
+            with self.subTest(src=src), self.assertRaises(evidence_io.InputError):
+                evidence_io.parse(src, max_bytes=100)
 
     def test_09_invalid_utf8_or_bom_rejected(self):
         for src in (b'\xff', b'\xef\xbb\xbf{}'):
-            with self.subTest(src=src), self.assertRaises(r2.R2Error):
-                r2.strict_json(src, max_bytes=100)
+            with self.subTest(src=src), self.assertRaises(evidence_io.InputError):
+                evidence_io.parse(src, max_bytes=100)
 
     def test_10_unpaired_surrogate_rejected(self):
-        with self.assertRaisesRegex(r2.R2Error, "unpaired-surrogate"):
-            r2.strict_json(b'{"x":"\\ud800"}', max_bytes=100)
+        with self.assertRaisesRegex(evidence_io.InputError, "surrogate"):
+            evidence_io.parse(b'{"x":"\\ud800"}', max_bytes=100)
 
     def test_11_depth_limit(self):
         payload = ("[" * 105 + "0" + "]" * 105).encode()
-        with self.assertRaises(r2.R2Error):
-            r2.strict_json(payload, max_bytes=1000)
+        with self.assertRaises(evidence_io.InputError):
+            evidence_io.parse(payload, max_bytes=1000)
 
     def test_12_byte_limit(self):
-        with self.assertRaisesRegex(r2.R2Error, "byte-limit"):
-            r2.strict_json(b"{" + b" " * 100 + b"}", max_bytes=50)
+        with self.assertRaisesRegex(evidence_io.InputError, "byte-limit"):
+            evidence_io.parse(b"{" + b" " * 100 + b"}", max_bytes=50)
 
     def test_13_no_overwrite_pin_or_bundle(self):
         b,p=fixture()
@@ -146,8 +147,8 @@ class R2Tests(unittest.TestCase):
             inp.write_bytes(data)
             pc.write_bytes(pin)
             os.link(inp,out)
-            with self.assertRaises(r2.R2Error):
-                r2._check_output_is_not_input(out, inp, pc)
+            with self.assertRaises(evidence_io.OutputError):
+                evidence_io.check_output_path(out, [inp, pc])
 
     @unittest.skipIf(os.name == "nt", "symlink creation needs SeCreateSymbolicLinkPrivilege on Windows (WinError 1314); covered on POSIX CI")
     def test_15_no_overwrite_symlink(self):
@@ -157,8 +158,8 @@ class R2Tests(unittest.TestCase):
             a.write_text('{}')
             out = root / 'report'
             out.symlink_to(a)
-            with self.assertRaises(r2.R2Error):
-                r2._check_output_is_not_input(out,a,root/'pin')
+            with self.assertRaises(evidence_io.OutputError):
+                evidence_io.check_output_path(out, [a, root/'pin'])
 
     def test_16_failed_input_replaces_stale_positive_report(self):
         b,p=fixture()

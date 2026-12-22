@@ -119,7 +119,7 @@ def test_missing_pin_fails_closed_before_normalization(monkeypatch):
     from trusted_gate_pin import TrustedPinError
 
     called = []
-    monkeypatch.setattr(norm.core, "normalize", lambda *a: called.append(a))
+    monkeypatch.setattr(norm.core, "_normalize_records", lambda *a: called.append(a))
     with pytest.raises(TrustedPinError, match="pin:required"):
         norm.normalize(load(FIXTURE), load(POLICY))
     assert called == []
@@ -129,7 +129,7 @@ def test_rejected_pin_stops_before_normalization(monkeypatch):
     from trusted_gate_pin import TrustedPinError
 
     called = []
-    monkeypatch.setattr(norm.core, "normalize", lambda *a: called.append(a))
+    monkeypatch.setattr(norm.core, "_normalize_records", lambda *a: called.append(a))
     with pytest.raises(TrustedPinError):
         norm.normalize(coordinated_omission(load(FIXTURE)), load(POLICY), trusted_pin=load(PIN))
     assert called == []

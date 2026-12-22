@@ -2,7 +2,7 @@
 
 Security properties, within explicit scope:
 - immutable expected DOCUMENT PROFILE and INPUT DIGEST from a *separately* pinned policy;
-- strict JSON parser (reject duplicate object keys, nonfinite literals, oversized JSON);
+- the one ARK JSON grammar (``TOOLS/ark_json``) with size limits, see ``evidence_io``;
 - fail closed on a failed GateReport; never equate proof of binding with scientific truth;
 - CLI pins exact policy file bytes against a consumer-supplied out-of-band digest;
 - atomic output replace, with preflight against overwriting input/pin paths.
@@ -18,95 +18,26 @@ import argparse
 from collections.abc import Mapping
 import hashlib
 import hmac
-import json
-import math
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 from typing import Any
 
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import evidence_io  # noqa: E402
+
 # Avoid adapting the upstream codec (the original digest must remain byte-identical).
-from trusted_gate_pin import TrustedPinError, verify_bundle as verify_r1, digest as project_digest
+from trusted_gate_pin import TrustedPinError, verify_bundle as verify_r1, digest as project_digest  # noqa: E402
 
 SHA_RE = re.compile(r"sha256:[0-9a-f]{64}\Z")
-MAX_BUNDLE_BYTES = 8 * 1024 * 1024
-MAX_PIN_BYTES = 64 * 1024
-MAX_TREE_DEPTH = 100
-MAX_NODES = 100_000
 MAX_GATE_DOCUMENTS = 1024
 
 
 class R2Error(TrustedPinError):
     pass
-
-
-def _duplicate_guard(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    obj: dict[str, Any] = {}
-    for k, value in pairs:
-        if k in obj:
-            raise R2Error(f"json:duplicate-member:{k}")
-        obj[k] = value
-    return obj
-
-
-def _reject_constant(const: str) -> None:
-    raise R2Error(f"json:nonfinite-literal:{const}")
-
-
-def _check_tree(root: Any) -> None:
-    # Iterative to avoid recursively trusting nested untrusted data.
-    stack: list[tuple[Any, int]] = [(root, 0)]
-    nodes = 0
-    while stack:
-        value, depth = stack.pop()
-        nodes += 1
-        if nodes > MAX_NODES:
-            raise R2Error("json:node-limit")
-        if depth > MAX_TREE_DEPTH:
-            raise R2Error("json:depth-limit")
-        if isinstance(value, dict):
-            stack.extend((k, depth + 1) for k in value)
-            stack.extend((v, depth + 1) for v in value.values())
-        elif isinstance(value, list):
-            stack.extend((v, depth + 1) for v in value)
-        elif isinstance(value, float) and not math.isfinite(value):
-            raise R2Error("json:nonfinite-number")
-        elif isinstance(value, str):
-            if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
-                raise R2Error("json:unpaired-surrogate")
-        elif value is not None and not isinstance(value, (bool, int, float)):
-            raise R2Error("json:unsupported-type")
-
-
-def strict_json(raw: bytes, *, max_bytes: int) -> Any:
-    if len(raw) > max_bytes:
-        raise R2Error("json:byte-limit")
-    try:
-        data = raw.decode("utf-8", errors="strict")
-    except UnicodeError as exc:
-        raise R2Error("json:not-utf8") from exc
-    if data.startswith("\ufeff"):
-        raise R2Error("json:unexpected-bom")
-    try:
-        parsed = json.loads(data, object_pairs_hook=_duplicate_guard,
-                            parse_constant=_reject_constant)
-    except R2Error:
-        raise
-    except (json.JSONDecodeError, RecursionError, ValueError) as exc:
-        raise R2Error(f"json:unreadable:{type(exc).__name__}") from exc
-    _check_tree(parsed)
-    return parsed
-
-
-def _read_bounded(path: Path, limit: int) -> bytes:
-    # Read no more than limit+1 bytes, no unbounded read if file grows.
-    with path.open("rb") as fp:
-        result = fp.read(limit + 1)
-    if len(result) > limit:
-        raise R2Error("input:byte-limit")
-    return result
 
 
 def sha256_bytes(payload: bytes) -> str:
@@ -121,12 +52,11 @@ def verify_bundle_r2(bundle: Any, pin: Any) -> dict[str, Any]:
     """
     if not isinstance(bundle, Mapping) or not isinstance(pin, Mapping):
         raise R2Error("input:not-mappings")
-    _check_tree(bundle)
-    _check_tree(pin)
-    if not isinstance(pin, dict):
-        pin = dict(pin)
-    if not isinstance(bundle, dict):
-        bundle = dict(bundle)
+    try:
+        bundle = evidence_io.snapshot(bundle)
+        pin = evidence_io.snapshot(pin)
+    except evidence_io.InputError as exc:
+        raise R2Error(str(exc)) from exc
     if pin.get("schema_name") != "ARKTrustedGatePin" or pin.get("schema_version") != "2.0.0":
         raise R2Error("pin:r2-schema-required")
     if set(pin) != {
@@ -190,71 +120,42 @@ def verify_bundle_r2(bundle: Any, pin: Any) -> dict[str, Any]:
     }
 
 
-def _check_output_is_not_input(out: Path, *inputs: Path) -> None:
-    # Prevent overwrite of bundle/pin even via symlinks or hardlinks.
-    target = out.resolve(strict=False)
-    for inp in inputs:
-        if target == inp.resolve(strict=False):
-            raise R2Error("cli:output-aliases-input")
-        try:
-            if out.exists() and inp.exists() and os.path.samefile(out, inp):
-                raise R2Error("cli:output-hardlink-aliases-input")
-        except OSError as exc:
-            raise R2Error(f"cli:unsafe-output-path:{exc}") from exc
-    if out.is_symlink():
-        raise R2Error("cli:output-symlink-forbidden")
-
-
-def _atomic_report(out: Path, value: Mapping[str, Any]) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".ark-r2-", dir=out.parent)
+def load_pin_file(path: Path, expected_sha256: str) -> dict[str, Any]:
+    """Read a pin file once and check its exact bytes against the out-of-band digest."""
+    if not isinstance(expected_sha256, str) or not SHA_RE.fullmatch(expected_sha256):
+        raise R2Error("pin:expected-pin-sha256-invalid")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(value, f, indent=2, sort_keys=True, ensure_ascii=False, allow_nan=False)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, out)
-    finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        raw = evidence_io.read_bounded(path, evidence_io.MAX_PIN_BYTES, "pin")
+        if not hmac.compare_digest(sha256_bytes(raw), expected_sha256):
+            raise R2Error("pin:out-of-band-file-digest-mismatch")
+        pin = evidence_io.parse(raw, max_bytes=evidence_io.MAX_PIN_BYTES)
+    except evidence_io.InputError as exc:
+        raise R2Error(str(exc)) from exc
+    if not isinstance(pin, dict):
+        raise R2Error("pin:not-object")
+    return pin
+
+
+def _compute(args: argparse.Namespace) -> tuple[dict[str, Any], int, Mapping[str, Any]]:
+    pin = load_pin_file(args.trusted_pin, args.expected_pin_sha256)
+    bundle = evidence_io.read_object(args.bundle, "bundle", evidence_io.MAX_BUNDLE_BYTES)
+    result = verify_bundle_r2(bundle, pin)
+    result["pin_authority"] = "FILE_DIGEST_MATCHED_OUT_OF_BAND_EXPECTATION"
+    return result, 0, result
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ARK R2 strict consumer-held gate preflight (not scientific/release approval)")
+    parser = evidence_io.Parser(description="ARK R2 strict consumer-held gate preflight (not scientific/release approval)")
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--trusted-pin", type=Path, required=True)
     parser.add_argument("--expected-pin-sha256", required=True,
                         help="sha256:<64 lowercase hex> over EXACT trusted-pin file bytes; from independently managed configuration")
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    try:
-        _check_output_is_not_input(args.out, args.bundle, args.trusted_pin)
-    except R2Error as exc:
-        print(f"ERROR: {exc}; no output file overwritten", file=sys.stderr)
-        return 3
-    result: dict[str, Any]
-    rc = 2
-    try:
-        if not SHA_RE.fullmatch(args.expected_pin_sha256):
-            raise R2Error("pin:expected-pin-sha256-invalid")
-        pin_bytes = _read_bounded(args.trusted_pin, MAX_PIN_BYTES)
-        if not hmac.compare_digest(sha256_bytes(pin_bytes), args.expected_pin_sha256):
-            raise R2Error("pin:out-of-band-file-digest-mismatch")
-        pin = strict_json(pin_bytes, max_bytes=MAX_PIN_BYTES)
-        bundle = strict_json(_read_bounded(args.bundle, MAX_BUNDLE_BYTES), max_bytes=MAX_BUNDLE_BYTES)
-        result = verify_bundle_r2(bundle, pin)
-        result["pin_authority"] = "FILE_DIGEST_MATCHED_OUT_OF_BAND_EXPECTATION"
-        rc = 0
-    except (R2Error, OSError, UnicodeError, ValueError, OverflowError, RecursionError, TypeError) as exc:
-        result = {"status": "REJECT", "reason": str(exc), "scientific_truth": "NOT_ESTABLISHED", "release_trust": "NOT_ESTABLISHED"}
-    try:
-        _atomic_report(args.out, result)
-    except (OSError, TypeError, ValueError) as exc:
-        print(json.dumps({"status": "REJECT", "reason": f"report-write-failed:{exc}"}), file=sys.stderr)
-        return 3
-    print(json.dumps(result, sort_keys=True, ensure_ascii=False))
-    return rc
+    return evidence_io.run_cli(
+        parser, argv, inputs=("bundle", "trusted_pin"), compute=_compute,
+        unreadable_exit=evidence_io.EX_REJECT,
+        extra={"scientific_truth": "NOT_ESTABLISHED", "release_trust": "NOT_ESTABLISHED"},
+    )
 
 
 if __name__ == "__main__":

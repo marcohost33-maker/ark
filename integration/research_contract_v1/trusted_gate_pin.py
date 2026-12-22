@@ -9,14 +9,11 @@ provisioning, protection, review and release attestation stay external gates.
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sys
-import tempfile
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -191,40 +188,14 @@ def verify_bundle(bundle: Mapping[str, Any], pin: Mapping[str, Any]) -> dict[str
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Strict consumer-held GateProfile preflight; not a release verifier.")
-    parser.add_argument("bundle", type=Path)
-    parser.add_argument("--trusted-pin", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    result: dict[str, Any]
-    rc = 0
-    try:
-        bundle = json.loads(args.bundle.read_text(encoding="utf-8"))
-        pin = json.loads(args.trusted_pin.read_text(encoding="utf-8"))
-        result = verify_bundle(bundle, pin)
-    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, TypeError, OverflowError, RecursionError) as exc:
-        rc = 2
-        result = {"status": "REJECT", "reason": str(exc)}
-    try:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        # Always replace the previous verdict, including a failure, so stale PASS
-        # cannot survive an input/policy failure. os.replace is atomic per FS.
-        fd, tmp = tempfile.mkstemp(prefix=".ark-pin-", dir=args.out.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                json.dump(result, handle, indent=2, sort_keys=True, ensure_ascii=False)
-                handle.write("\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, args.out)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-    except OSError as exc:
-        print(f"ERROR: cannot replace report: {exc}", file=sys.stderr)
-        return 3
-    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    return rc
+    """Alias of the R2 command line.
+
+    ``verify_bundle`` alone accepts a FAILED gate and a rewritten input digest (see the R2
+    tests), so it is a building block and must not issue a verdict file of its own.
+    """
+    from trusted_gate_pin_r2 import main as r2_main
+
+    return r2_main(argv)
 
 
 if __name__ == "__main__":

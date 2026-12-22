@@ -6,8 +6,10 @@ must already have been integrity-verified and selected from a trustworthy source
 from __future__ import annotations
 
 from collections.abc import Callable
+import copy
 from typing import Any
 
+import evidence_io
 from trusted_gate_pin_r2 import verify_bundle_r2, R2Error
 from trusted_gate_pin import digest as project_digest
 import hmac
@@ -18,7 +20,7 @@ def checked_normalize(
     bundle: dict[str, Any],
     consumer_pin: dict[str, Any],
     identity_policy: dict[str, Any],
-    normalizer: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]],
+    normalizer: Callable[[dict[str, Any], dict[str, Any], dict[str, Any]], dict[str, Any]],
     expected_identity_policy_digest: str,
 ) -> dict[str, Any]:
     """Fail before running untrusted/side-effecting normalization on failed preflight.
@@ -26,7 +28,16 @@ def checked_normalize(
     Crucially, identity_policy must also be selected/pinned OUT OF BAND; this API
     cannot authenticate its origin. A successful result is a bounded audit pass,
     not scientific validity or a release authorization.
+
+    ``normalizer`` is called as ``normalizer(bundle, identity_policy, consumer_pin)``, the
+    signature of ``normalize_v1_1.normalize``. It gets copies, so it cannot change the
+    documents this function compares its output with.
     """
+    try:
+        bundle, consumer_pin = evidence_io.snapshot(bundle), evidence_io.snapshot(consumer_pin)
+        identity_policy = evidence_io.snapshot(identity_policy)
+    except evidence_io.InputError as exc:
+        raise R2Error(f"normalize:input:{exc}") from exc
     preflight = verify_bundle_r2(bundle, consumer_pin)
     if not isinstance(identity_policy, dict):
         raise R2Error("normalize:identity-policy-not-object")
@@ -38,7 +49,9 @@ def checked_normalize(
         raise R2Error("normalize:identity-policy-not-canonical") from exc
     if not hmac.compare_digest(actual_policy_digest, expected_identity_policy_digest):
         raise R2Error("normalize:identity-policy-not-pinned")
-    result = normalizer(bundle, identity_policy)
+    result = normalizer(
+        copy.deepcopy(bundle), copy.deepcopy(identity_policy), copy.deepcopy(consumer_pin)
+    )
     if not isinstance(result, dict):
         raise R2Error("normalize:invalid-output-type")
     if result.get("blocking") is not False or result.get("contradictions") != []:

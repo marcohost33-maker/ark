@@ -35,6 +35,11 @@ def normalize(fixture=None, policy=None):
     )
 
 
+def normalize_v1_1_records(fixture, policy):
+    """Record rules for v1.1 identities; the public ``normalize`` refuses v1.1 without a pin."""
+    return mod._normalize_records(fixture, policy)
+
+
 def codes(result):
     return {x["code"] for x in result["contradictions"]}
 
@@ -193,7 +198,7 @@ def test_missing_or_mutated_policy_fails_closed():
 
 def test_v1_1_independent_evidence_revision_is_allowed():
     fixture = to_v1_1(load_fixture())
-    result = normalize(fixture, independent_policy())
+    result = normalize_v1_1_records(fixture, independent_policy())
     assert result["blocking"] is False
     assert result["contradictions"] == []
 
@@ -201,13 +206,13 @@ def test_v1_1_independent_evidence_revision_is_allowed():
 def test_v1_1_run_producer_still_binds_run_plan():
     fixture = to_v1_1(load_fixture())
     fixture["evidence_attestations"][0]["provenance"]["run_producer"]["revision"] = "wrong"
-    assert "RC.EVIDENCE.IDENTITY_INVALID" in codes(normalize(fixture, independent_policy()))
+    assert "RC.EVIDENCE.IDENTITY_INVALID" in codes(normalize_v1_1_records(fixture, independent_policy()))
 
 
 def test_one_forged_v1_1_oracle_does_not_erase_other_valid_coverage():
     fixture = to_v1_1(load_fixture())
     fixture["evidence_attestations"][0]["oracle_binding"]["oracle_id"] = "forged-oracle"
-    result = normalize(fixture, independent_policy())
+    result = normalize_v1_1_records(fixture, independent_policy())
     assert "RC.ORACLE.VERIFIER_MISMATCH" in codes(result)
     assert "RC.ORACLE.MISSING" not in codes(result)
 
@@ -216,7 +221,7 @@ def test_all_forged_v1_1_oracles_remove_coverage():
     fixture = to_v1_1(load_fixture())
     for item in fixture["evidence_attestations"]:
         item["oracle_binding"]["oracle_id"] = "forged-oracle"
-    result = normalize(fixture, independent_policy())
+    result = normalize_v1_1_records(fixture, independent_policy())
     assert "RC.ORACLE.VERIFIER_MISMATCH" in codes(result)
     assert "RC.ORACLE.MISSING" in codes(result)
 
@@ -224,7 +229,7 @@ def test_all_forged_v1_1_oracles_remove_coverage():
 def test_v1_1_missing_verifier_revision_fails():
     fixture = to_v1_1(load_fixture())
     del fixture["evidence_attestations"][0]["verifier"]["implementation"]["revision"]
-    assert "RC.EVIDENCE.IDENTITY_INVALID" in codes(normalize(fixture, independent_policy()))
+    assert "RC.EVIDENCE.IDENTITY_INVALID" in codes(normalize_v1_1_records(fixture, independent_policy()))
 
 
 def test_v1_1_policy_alias_requires_authorized_tuple():
@@ -248,9 +253,9 @@ def test_v1_1_policy_alias_requires_authorized_tuple():
                 "policy_digest": p["policy_digest"],
             },
         }
-    assert normalize(fixture, p)["blocking"] is False
+    assert normalize_v1_1_records(fixture, p)["blocking"] is False
     fixture["evidence_attestations"][0]["verifier"]["implementation"]["id"] = "forged-impl"
-    assert "RC.ORACLE.POLICY_REJECTED" in codes(normalize(fixture, p))
+    assert "RC.ORACLE.POLICY_REJECTED" in codes(normalize_v1_1_records(fixture, p))
 
 
 def test_pass_gate_and_supersession_findings_remain_blocking():

@@ -13,11 +13,13 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import evidence_io  # noqa: E402
 from identity_policy import IdentityEvaluation, evaluate_evidence_identity, validate_policy  # noqa: E402
+from trusted_gate_pin import TrustedPinError  # noqa: E402
 
 PROMOTED = {"PROVEN", "BENCHMARKED", "SUPPORTED", "PASS", "VERIFIED"}
 PASS_EVIDENCE = {"PASS", "VERIFIED"}
-EX_NOINPUT = 66
+UNPINNED_SCHEMA_VERSION = "1.0.0"
 
 
 def _canon(value: Any) -> bytes:
@@ -118,10 +120,40 @@ def _identity_code(reason: str) -> str:
     return "RC.EVIDENCE.IDENTITY_INVALID"
 
 
+def _refuse_unpinned_material(bundle: Mapping[str, Any]) -> None:
+    """Only v1.0 material may pass without a consumer pin (ARK-F-001).
+
+    v1.0 has no gate input profile a pin could fix. Everything newer has one, so accepting it
+    here would be a way around the pin that ``normalize_v1_1`` requires. Allowlist: an unknown
+    or missing version counts as newer.
+    """
+    newer = "gate_input_profiles" in bundle or any(
+        item.get("schema_version") != UNPINNED_SCHEMA_VERSION
+        for key in ("evidence_attestations", "gate_reports")
+        for item in bundle.get(key) or []
+        if isinstance(item, Mapping)
+    )
+    if newer:
+        raise TrustedPinError("pin:required:material-is-not-v1.0:use-normalize_v1_1")
+
+
 def normalize(
     bundle: dict[str, Any],
     identity_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Normalize v1.0 evidence. Newer material raises ``TrustedPinError``."""
+    bundle = evidence_io.snapshot(bundle)
+    if identity_policy is not None:
+        identity_policy = evidence_io.snapshot(identity_policy)
+    _refuse_unpinned_material(bundle)
+    return _normalize_records(bundle, identity_policy)
+
+
+def _normalize_records(
+    bundle: dict[str, Any],
+    identity_policy: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Record rules shared by v1.0 and v1.1; NOT a trust decision for v1.1 material."""
     claim = bundle.get("claim_card") or {}
     run = bundle.get("run_plan") or {}
     source = bundle.get("source") if isinstance(bundle.get("source"), Mapping) else {}
@@ -345,37 +377,28 @@ def normalize(
     return payload
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Normalize Research Contract evidence into deterministic ARK records."
-    )
-    parser.add_argument("input", type=Path)
-    parser.add_argument("--identity-policy", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    try:
-        bundle = json.loads(args.input.read_text(encoding="utf-8"))
-        identity_policy = json.loads(args.identity_policy.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EX_NOINPUT
-    if not isinstance(bundle, dict) or not isinstance(identity_policy, dict):
-        print("error: input and identity policy must be JSON objects", file=sys.stderr)
-        return EX_NOINPUT
-    result = normalize(bundle, identity_policy)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(
-        json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
-    print(json.dumps({
+def _compute(args: argparse.Namespace) -> tuple[dict[str, Any], int, Mapping[str, Any]]:
+    bundle = evidence_io.read_object(args.input, "bundle", evidence_io.MAX_BUNDLE_BYTES)
+    policy = evidence_io.read_object(args.identity_policy, "identity-policy", evidence_io.MAX_POLICY_BYTES)
+    result = normalize(bundle, policy)
+    summary = {
         "output_digest": result["output_digest"],
         "input_digest": result["input_digest"],
         "blocking": result["blocking"],
         "contradictions": len(result["contradictions"]),
         "identity_policy": result["contract_bindings"]["evidence_identity_policy"],
-    }, sort_keys=True))
-    return 2 if result["blocking"] else 0
+    }
+    return result, evidence_io.EX_REJECT if result["blocking"] else 0, summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = evidence_io.Parser(
+        description="Normalize Research Contract v1.0 evidence into deterministic ARK records."
+    )
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--identity-policy", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    return evidence_io.run_cli(parser, argv, inputs=("input", "identity_policy"), compute=_compute)
 
 
 if __name__ == "__main__":

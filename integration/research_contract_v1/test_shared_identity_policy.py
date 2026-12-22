@@ -111,7 +111,7 @@ def codes(result):
 def test_shared_policy_accepts_v1_1_with_distinct_evidence_revision():
     policy = shared_policy()
     assert ident.validate_policy(policy) == ()
-    result = norm.normalize(bundle(policy), policy)
+    result = norm._normalize_records(bundle(policy), policy)
     assert result["blocking"] is False
     assert result["contradictions"] == []
     binding = result["contract_bindings"]["evidence_identity_policy"]
@@ -123,7 +123,7 @@ def test_shared_policy_mutation_fails_content_binding():
     policy = shared_policy()
     mutated = copy.deepcopy(policy)
     mutated["notes"].append("mutation")
-    result = norm.normalize(bundle(policy), mutated)
+    result = norm._normalize_records(bundle(policy), mutated)
     assert result["blocking"] is True
     assert "RC.IDENTITY.POLICY_INVALID" in codes(result)
 

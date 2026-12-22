@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 import hashlib
-import hmac
 import json
 from pathlib import Path
 import sys
@@ -13,12 +12,11 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import evidence_io  # noqa: E402
 import gate_input  # noqa: E402
 import normalize as core  # noqa: E402
 import trusted_gate_pin_r2 as pin_gate  # noqa: E402
 from trusted_gate_pin import TrustedPinError  # noqa: E402
-
-EX_NOINPUT = 66
 
 
 def _canon(value: Any) -> bytes:
@@ -123,6 +121,10 @@ def normalize(
     """
     if trusted_pin is None:
         raise TrustedPinError("pin:required")
+    # The preflight and the normalizer must judge the same content.
+    bundle = evidence_io.snapshot(bundle)
+    if identity_policy is not None:
+        identity_policy = evidence_io.snapshot(identity_policy)
     preflight = pin_gate.verify_bundle_r2(bundle, trusted_pin)
     result = _normalize_unpinned(bundle, identity_policy)
     result["contract_bindings"]["trusted_gate_pin"] = {
@@ -138,7 +140,7 @@ def _normalize_unpinned(
     bundle: dict[str, Any], identity_policy: Mapping[str, Any] | None
 ) -> dict[str, Any]:
     """Bundle-internal v1.1 checks; NOT a trust decision without the pin preflight."""
-    result = core.normalize(bundle, identity_policy)
+    result = core._normalize_records(bundle, identity_policy)
     result["schema_version"] = "1.3.0-candidate"
 
     evidence = [
@@ -203,8 +205,24 @@ def _normalize_unpinned(
     return result
 
 
+def _compute(args: argparse.Namespace) -> tuple[dict[str, Any], int, Mapping[str, Any]]:
+    # Consumer configuration first: without a valid pin no producer byte is parsed.
+    pin = pin_gate.load_pin_file(args.trusted_pin, args.expected_pin_sha256)
+    bundle = evidence_io.read_object(args.input, "bundle", evidence_io.MAX_BUNDLE_BYTES)
+    policy = evidence_io.read_object(args.identity_policy, "identity-policy", evidence_io.MAX_POLICY_BYTES)
+    result = normalize(bundle, policy, trusted_pin=pin)
+    summary = {
+        "output_digest": result["output_digest"],
+        "input_digest": result["input_digest"],
+        "blocking": result["blocking"],
+        "contradictions": len(result["contradictions"]),
+        "gate_bindings": result["contract_bindings"]["gate_input_materialization"],
+    }
+    return result, evidence_io.EX_REJECT if result["blocking"] else 0, summary
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = evidence_io.Parser(
         description="Normalize Research Contract v1.1 with exact GateReport input reconstruction."
     )
     parser.add_argument("input", type=Path)
@@ -216,48 +234,9 @@ def main(argv: list[str] | None = None) -> int:
         help="sha256:<64 lowercase hex> over the EXACT trusted-pin file bytes, from independent configuration",
     )
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args(argv)
-    try:
-        bundle = json.loads(args.input.read_text(encoding="utf-8"))
-        policy = json.loads(args.identity_policy.read_text(encoding="utf-8"))
-        pin_bytes = pin_gate._read_bounded(args.trusted_pin, pin_gate.MAX_PIN_BYTES)
-    except (OSError, json.JSONDecodeError, pin_gate.R2Error) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return EX_NOINPUT
-    if not isinstance(bundle, dict) or not isinstance(policy, dict):
-        print("error: input and identity policy must be JSON objects", file=sys.stderr)
-        return EX_NOINPUT
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if not pin_gate.SHA_RE.fullmatch(args.expected_pin_sha256):
-            raise pin_gate.R2Error("pin:expected-pin-sha256-invalid")
-        if not hmac.compare_digest(pin_gate.sha256_bytes(pin_bytes), args.expected_pin_sha256):
-            raise pin_gate.R2Error("pin:out-of-band-file-digest-mismatch")
-        pin = pin_gate.strict_json(pin_bytes, max_bytes=pin_gate.MAX_PIN_BYTES)
-        result = normalize(bundle, policy, trusted_pin=pin)
-    except TrustedPinError as exc:
-        # Replace any earlier accepting output so a stale PASS cannot survive.
-        reject = {"status": "REJECT", "reason": str(exc), "blocking": True}
-        args.out.write_text(json.dumps(reject, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(json.dumps(reject, sort_keys=True), file=sys.stderr)
-        return 2
-    args.out.write_text(
-        json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-        encoding="utf-8",
+    return evidence_io.run_cli(
+        parser, argv, inputs=("input", "identity_policy", "trusted_pin"), compute=_compute
     )
-    print(
-        json.dumps(
-            {
-                "output_digest": result["output_digest"],
-                "input_digest": result["input_digest"],
-                "blocking": result["blocking"],
-                "contradictions": len(result["contradictions"]),
-                "gate_bindings": result["contract_bindings"]["gate_input_materialization"],
-            },
-            sort_keys=True,
-        )
-    )
-    return 2 if result["blocking"] else 0
 
 
 if __name__ == "__main__":

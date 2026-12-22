@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import random
 from pathlib import Path
@@ -168,24 +169,27 @@ class TrustPinTests(unittest.TestCase):
         bundle, pin = fixture()
         self.assertEqual(pincheck.verify_bundle(bundle, pin), pincheck.verify_bundle(bundle, pin))
 
-    def test_18_cli_atomic_replace_stale_accept_on_failure(self):
+    def test_18_r1_command_line_issues_no_verdict_of_its_own(self):
+        """R1 alone accepts a FAILED gate, so its CLI is the R2 CLI: no out-of-band digest
+        and no R2 pin means REJECT, and an earlier ACCEPT does not survive."""
         bundle, pin = fixture()
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             bundle_path, pin_path, out_path = t / "bundle.json", t / "pin.json", t / "gate.json"
             bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
-            pin_path.write_text(json.dumps(pin), encoding="utf-8")
-            cli = HERE / "trusted_gate_pin.py"
-            cmd = [sys.executable, str(cli), str(bundle_path), "--trusted-pin", str(pin_path), "--out", str(out_path)]
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(json.loads(out_path.read_text())["status"], "BOUND_TO_CONSUMER_PIN")
-            # Previously ACCEPT verdict must be overwritten on tampered input.
-            bundle["evidence_attestations"][0]["payload"] = "tampered"
-            bundle_path.write_text(json.dumps(bundle), encoding="utf-8")
-            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
-            self.assertEqual(r.returncode, 2, r.stderr)
-            self.assertEqual(json.loads(out_path.read_text())["status"], "REJECT")
+            raw = json.dumps(pin).encode("utf-8")
+            pin_path.write_bytes(raw)
+            cmd = [sys.executable, str(HERE / "trusted_gate_pin.py"), str(bundle_path),
+                   "--trusted-pin", str(pin_path), "--out", str(out_path)]
+            digest = "sha256:" + hashlib.sha256(raw).hexdigest()
+            for extra, reason in (([], "expected-pin-sha256"),
+                                  (["--expected-pin-sha256", digest], "pin:r2-schema-required")):
+                out_path.write_text('{"status": "BOUND_TO_CONSUMER_PIN"}', encoding="utf-8")
+                r = subprocess.run(cmd + extra, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                record = json.loads(out_path.read_text(encoding="utf-8"))
+                self.assertEqual(record["status"], "REJECT")
+                self.assertIn(reason, record["reason"])
 
     def test_20_deterministic_mutation_sweep(self):
         rng = random.Random(20261015)
