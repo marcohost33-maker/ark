@@ -380,7 +380,10 @@ def test_api_entries_reject_a_missing_pin(pin):
 # ------------------------------- checked_normalize with the real adapter ------------------------------- #
 def test_checked_normalize_composes_with_the_public_adapter():
     bundle, policy, pin = json.loads(V1_1), json.loads(POLICY_V1_1), json.loads(PIN)
-    checked = checked_normalize(bundle, pin, policy, modern.normalize, r1.digest(policy))
+    try:
+        checked = checked_normalize(bundle, pin, policy, modern.normalize, r1.digest(policy))
+    except r1.TrustedPinError as exc:
+        pytest.fail(f"the verified pin did not reach the adapter: {exc}")
     assert checked["status"] == "AUDIT_CONTRACT_CHECKS_PASSED"
     assert checked["normalized_output_digest"] == modern.normalize(bundle, policy, pin)["output_digest"]
 
@@ -402,28 +405,29 @@ def test_checked_normalize_is_not_steered_by_a_mutating_normalizer():
     assert (bundle, policy, pin) == before
 
 
+def test_reader_and_parser_enforce_their_own_limits(tmp_path):
+    """Each layer alone, so that the other one cannot hide a missing check."""
+    path = tmp_path / "input.json"
+    path.write_bytes(b"[" + b" " * 9 + b"]")
+    assert evidence_io.read_bounded(path, 11) == path.read_bytes()
+    for refused in (lambda: evidence_io.read_bounded(path, 10),
+                    lambda: evidence_io.parse(path.read_bytes(), max_bytes=10),
+                    lambda: evidence_io.parse(b"[1e9999]", max_bytes=10)):
+        with pytest.raises(evidence_io.InputError):
+            refused()
+
+
 # ------------------------------- I2: snapshot and structure ------------------------------- #
 class Shifting(dict):
-    """A document whose gate reports differ between the first and later reads."""
-
-    reads = 0
-
-    def __getitem__(self, key):
-        return self.get(key)
+    """A document that shows its gate reports to the preflight, but not to a later ``get``."""
 
     def get(self, key, default=None):
-        value = super().get(key, default)
-        if key == "gate_reports":
-            type(self).reads += 1
-            if type(self).reads > 2:
-                return []
-        return value
+        return [] if key == "gate_reports" else super().get(key, default)
 
 
 def test_adapter_judges_one_snapshot_of_a_shifting_document():
     policy, pin = json.loads(POLICY_V1_1), json.loads(PIN)
     plain = modern.normalize(json.loads(V1_1), policy, pin)
-    Shifting.reads = 0
     assert modern.normalize(Shifting(json.loads(V1_1)), policy, pin) == plain
 
 
