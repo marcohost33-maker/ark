@@ -12,6 +12,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -28,8 +29,10 @@ import trusted_gate_pin as r1  # noqa: E402
 import trusted_gate_pin_r2 as r2  # noqa: E402
 from checked_normalize import checked_normalize  # noqa: E402
 
-V1_0 = (HERE / "fixtures" / "dde_scalar_linear_real.json").read_bytes()
-V1_1 = (HERE / "fixtures" / "dde_v1_1_real.json").read_bytes()
+ROOT = HERE.parents[1]
+VECTORS = {p.stem: json.loads(p.read_bytes()) for p in sorted((ROOT / "TESTVECTORS" / "research_contract").glob("*.json"))}
+V1_0 = json.dumps(VECTORS["dde_v1_0_scalar_linear"]["inputs"]["bundle"]).encode("utf-8")
+V1_1 = json.dumps(VECTORS["dde_v1_1_scalar_linear"]["inputs"]["bundle"]).encode("utf-8")
 POLICY_V1_0 = (HERE / "policies" / "dde_producer_local_legacy_v1.json").read_bytes()
 POLICY_V1_1 = (HERE / "policies" / "dde_v1_1_candidate.json").read_bytes()
 PIN = (HERE / "pins" / "dde_v1_1_pilot_pin.json").read_bytes()
@@ -91,6 +94,21 @@ def test_positive_control_valid_inputs_pass(tool, tmp_path):
         assert result["blocking"] is False and result["contradictions"] == []
     else:
         assert result["status"] == "GATE_INPUT_BOUND_TO_CONSUMER_PIN"
+
+
+@pytest.mark.parametrize("name", sorted(VECTORS))
+def test_vector_reproduces_its_expected_digests(name, tmp_path):
+    vector = VECTORS[name]
+    inputs, out, bundle = vector["inputs"], tmp_path / "out.json", tmp_path / "bundle.json"
+    bundle.write_text(json.dumps(inputs["bundle"]), encoding="utf-8")
+    argv = [str(bundle), "--identity-policy", str(ROOT / inputs["identity_policy"]), "--out", str(out)]
+    main = legacy.main
+    if "trusted_pin" in inputs:
+        main = modern.main
+        argv += ["--trusted-pin", str(ROOT / inputs["trusted_pin"]), "--expected-pin-sha256", inputs["expected_pin_sha256"]]
+    assert vector["expected"]["status"] == "ACCEPT" and main(argv) == 0
+    result = json.loads(out.read_bytes())
+    assert {key: result[key] for key in vector["expected"]["outputs"]} == vector["expected"]["outputs"]
 
 
 # ------------------------------- I1 + I2: unreadable or non-I-JSON input ------------------------------- #
@@ -439,6 +457,19 @@ def test_every_command_line_goes_through_run_cli():
     """A new entry point has to join ``CLIS`` above, so every invariant is run against it."""
     entries = {p.stem for p in _modules() if "__main__" in p.read_text(encoding="utf-8")}
     assert entries == {"normalize", "normalize_v1_1", "trusted_gate_pin", "trusted_gate_pin_r2"}
+
+
+def _workflow(name: str) -> str:
+    return (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+
+
+def test_workflow_uses_the_action_pins_of_the_repository_and_existing_paths():
+    text = _workflow("research-contract-interop.yml")
+    pinned = set(re.findall(r"uses: (\S+@[0-9a-f]{40})", _workflow("ci.yml") + _workflow("release.yml")))
+    used = re.findall(r"uses: (\S+)", text)
+    assert used and set(used) <= pinned
+    paths = re.findall(r"(?:integration|TESTVECTORS|TOOLS)/[\w./-]+", text)
+    assert paths and [p for p in paths if not (ROOT / p).exists()] == []
 
 
 @pytest.mark.parametrize("script", ["normalize", "normalize_v1_1", "trusted_gate_pin", "trusted_gate_pin_r2"])

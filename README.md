@@ -8,7 +8,7 @@ Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack
 
 ## Inhalt
 - `SCHEMAS/` — 4 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector).
-- `SPECS/` — 16 Spezifikationen (Archive-Conformance, Baseline-Policy, Hysteresis-FSM, Provenance-Minimal,
+- `SPECS/` — 17 Spezifikationen (Archive-Conformance, Baseline-Policy, Hysteresis-FSM, Provenance-Minimal,
   Contradiction-Rules-DSL, Reporting-Policy, Strict-JSON-Schema-Hardening, …).
 - `docs/API.md` — Ein-/Ausgabe-Verträge aller Tools.
 - `TOOLS/` — 6 deterministische Python-Validatoren: `validate_run`, `provenance_validate`,

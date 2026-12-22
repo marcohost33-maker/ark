@@ -1,6 +1,6 @@
 # Research Contract -> ARK normalization candidate
 
-This integration layer maps shared Research Contract evidence into deterministic ARK-style provenance/event/contradiction records without modifying the frozen ARK-Core v1.0.5 decision surface.
+This integration layer maps shared Research Contract evidence into deterministic ARK-style provenance/event/contradiction records without modifying the frozen ARK-Core decision surface. Contract: `SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md`; vectors: `TESTVECTORS/research_contract/`.
 
 ## Guarantees in this candidate
 
@@ -15,6 +15,8 @@ This integration layer maps shared Research Contract evidence into deterministic
 - PASS gates require claim binding, canonical SHA-256 digest syntax and evaluator revision metadata;
 - supersession FAIL/stale-dependency findings are blocking contradictions;
 - output is deterministic for identical JSON input plus identical selected policy and emits a SHA-256 `output_digest`.
+
+- `--out` never keeps an earlier verdict, is never an input file, and every input is read once by the one ARK JSON grammar (specification, "Input and output rules").
 
 ## Identity policy is a consumer input
 
@@ -44,10 +46,12 @@ normalize_v1_1.py <bundle> --identity-policy <policy> \
 The pin (`ARKTrustedGatePin` 2.0.0) fixes gate/claim/run identity, the profile digest, the exact
 input manifest, the input digest and the GateReport digest, and requires `result == "PASS"`.
 A missing or failing pin raises `TrustedPinError` (Python API) or writes a `REJECT` verdict and
-exits 2 (CLI). `checked_normalize.py` is the stricter reference seam that additionally pins the
-identity-policy digest and re-checks the normalizer output.
+exits 2 (CLI). `normalize.py` accepts v1.0 material only and refuses anything newer with `pin:required`.
+`checked_normalize.py` is the stricter reference seam that additionally pins the
+identity-policy digest and re-checks the normalizer output; it calls
+`normalizer(bundle, identity_policy, trusted_pin)`, the signature of `normalize_v1_1.normalize`.
 
-`pins/dde_v1_1_pilot_pin.json` was derived from the producer bundle of the DDE pilot (007acc2 R3).
+`pins/dde_v1_1_pilot_pin.json` was derived from the producer bundle of the DDE pilot.
 It is a regression fixture, **not** an independently adjudicated consumer pin, and a SHA-256 pin
 does not authenticate its origin. Signed pins, trust roots and key governance are out of scope here.
 
@@ -63,11 +67,11 @@ A downstream receipt that merely repeats this candidate's revision and digests i
 
 ## Freeze and promotion boundary
 
-`integration/research_contract_v1/` remains outside the ARK v1.0.5 freeze manifest while this work is a Draft PR. Therefore a v1.0.5 freeze PASS must not be interpreted as integrity coverage of this candidate adapter.
+`integration/research_contract_v1/` remains outside the ARK-Core freeze manifest and release bundle while this work is a Draft PR; only its specification and vectors are pinned. A freeze PASS must not be interpreted as integrity coverage of this candidate adapter.
 
 Before promotion choose one explicit path:
 
 1. include implementation/spec/tests/policies in a new freeze-manifest release and re-freeze deliberately; or
 2. keep the adapter as a separately versioned package with its own release integrity/provenance policy.
 
-Do not silently extend the meaning of the v1.0.5 freeze.
+Do not silently extend the meaning of the freeze.

@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-22T20:30:02.053816+00:00",
+  "created_utc": "2026-12-22T22:57:15.232642+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,7 +19,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "2c87796c99833f14ca1d8fd5c656444593622d7366018ec2b3584a639931c689",
+      "sha256": "509ecf9e2dd65e3b66a5538d6f363c5a02ea00695125a55598e46840c5f14fa0",
       "bytes": 3573
     },
     {
@@ -101,6 +101,11 @@
       "path": "SPECS/REPORTING_POLICY_v1.md",
       "sha256": "c78be03c47373b6fab7f882c40b95df7d1f2183c55d1abca6c3e24ef4a0ea9d1",
       "bytes": 3360
+    },
+    {
+      "path": "SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md",
+      "sha256": "8e0b3f1cf7f62f2ca23d8865ef5e79760ff503c96556329bd6e6357161cf0dff",
+      "bytes": 6134
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -201,6 +206,16 @@
       "path": "TESTVECTORS/report/schema_invalid.json",
       "sha256": "93ca23a3bd525b88d2742f286e0324e9a1e482897020e2f4bf51de3e7d95bfc2",
       "bytes": 272
+    },
+    {
+      "path": "TESTVECTORS/research_contract/dde_v1_0_scalar_linear.json",
+      "sha256": "fe1e7438d0ac6f390c109083c7fb82f4f9e6e3d675e984dc3537a33728f0c182",
+      "bytes": 5225
+    },
+    {
+      "path": "TESTVECTORS/research_contract/dde_v1_1_scalar_linear.json",
+      "sha256": "cae3119eeabf603a3a57a5504414328580c10200ed24d9b4b07a8205dd237f1c",
+      "bytes": 16290
     },
     {
       "path": "TESTVECTORS/severity/kernel_hard.json",

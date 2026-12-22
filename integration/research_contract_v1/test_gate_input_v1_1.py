@@ -12,7 +12,7 @@ if str(HERE) not in sys.path:
 import gate_input  # noqa: E402
 import normalize_v1_1 as norm  # noqa: E402
 
-FIXTURE = HERE / "fixtures" / "dde_v1_1_real.json"
+FIXTURE = HERE.parents[1] / "TESTVECTORS" / "research_contract" / "dde_v1_1_scalar_linear.json"
 POLICY = HERE / "policies" / "dde_v1_1_candidate.json"
 PIN = HERE / "pins" / "dde_v1_1_pilot_pin.json"
 HQST_MINIMAL_DIGEST = (
@@ -24,7 +24,7 @@ DDE_SCALAR_GATE_DIGEST = (
 
 
 def load_fixture():
-    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))["inputs"]["bundle"]
 
 
 def load_policy():

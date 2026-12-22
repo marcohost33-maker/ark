@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-FIXTURE = HERE / "fixtures" / "dde_scalar_linear_real.json"
+FIXTURE = HERE.parents[1] / "TESTVECTORS" / "research_contract" / "dde_v1_0_scalar_linear.json"
 POLICY = HERE / "policies" / "dde_producer_local_legacy_v1.json"
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
@@ -21,7 +21,7 @@ spec.loader.exec_module(mod)
 
 
 def load_fixture():
-    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))["inputs"]["bundle"]
 
 
 def load_policy():

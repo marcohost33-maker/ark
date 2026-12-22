@@ -21,7 +21,7 @@ if str(HERE) not in sys.path:
 import gate_input  # noqa: E402
 import normalize_v1_1 as norm  # noqa: E402
 
-FIXTURE = HERE / "fixtures" / "dde_v1_1_real.json"
+FIXTURE = HERE.parents[1] / "TESTVECTORS" / "research_contract" / "dde_v1_1_scalar_linear.json"
 POLICY = HERE / "policies" / "dde_v1_1_candidate.json"
 PIN = HERE / "pins" / "dde_v1_1_pilot_pin.json"
 # Out-of-band expectation for the exact pin file bytes (also pinned in the interop workflow).
@@ -30,7 +30,8 @@ OPTIONAL = "external_cross_solver_optional"
 
 
 def load(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    document = json.loads(path.read_text(encoding="utf-8"))
+    return document["inputs"]["bundle"] if path == FIXTURE else document
 
 
 def _rebind_report(bundle) -> None:

@@ -1,6 +1,10 @@
-# ARK Research Contract Normalization — candidate v1.2
+# RESEARCH_CONTRACT_NORMALIZATION_v1
+Version: 1.3.0
+Status: DRAFT
 
-Status: candidate integration overlay; not part of the ARK-Core v1.0.5 freeze surface.
+Contract of the candidate integration `integration/research_contract_v1/`. This specification and the
+vectors in `TESTVECTORS/research_contract/` are pinned by the freeze manifest. The implementation, its
+policies and its pins are **not** (see "Trust / release boundary").
 
 ## Purpose
 
@@ -24,7 +28,7 @@ The CLI requires `--identity-policy <path>`. The policy is supplied out-of-band 
 
 The current DDE v1.0 compatibility policy is:
 
-`policies/dde_producer_local_legacy_v1.json`
+`integration/research_contract_v1/policies/dde_producer_local_legacy_v1.json`
 
 It is intentionally narrow:
 
@@ -53,6 +57,30 @@ This supports genuinely independent solver, measurement, formal-check and human-
 
 Research Contract v1.0 does not contain enough fields to reconstruct generic independent-evidence identity. ARK therefore does **not** reinterpret a legacy v1.0 attestation as independent v1.1 evidence. Outside the explicitly selected DDE producer-local compatibility profile, v1.0 identity is blocking-unverified.
 
+## Consumer gate pin
+
+Material newer than v1.0 (an EvidenceAttestation or GateReport whose `schema_version` is not `1.0.0`, or
+any `gate_input_profiles` member) is normalized only behind a consumer pin (`ARKTrustedGatePin` 2.0.0):
+
+- every entry point requires the pin; the command lines also require `--expected-pin-sha256`, the digest
+  of the exact pin file bytes from independent configuration;
+- the v1.0 entry point (`normalize.py`) refuses such material with `pin:required`. v1.0 itself has no
+  gate input profile a pin could fix, so v1.0 results are never pin-backed.
+
+## Input and output rules (every command line)
+
+1. Input files are read once and parsed as I-JSON by `TOOLS/ark_json.py`; a byte order mark, more than
+   8 MiB (bundle), 1 MiB (identity policy) or 64 KiB (pin), a depth above 100 or more than 100 000
+   nodes is refused. API functions apply the same grammar to a private copy of their arguments.
+2. Before the first input is read, `--out` is replaced by `{"status": "REJECT", "blocking": true, ...}`.
+   After any run, `--out` holds the result of that run or a REJECT. This includes a wrong command line,
+   an exception and an abort.
+3. `--out` must not be an input file under any name (path, case, hard link, symbolic link, stream), nor
+   a directory or device.
+4. Not covered: a failure before the program starts (interpreter or import error), and an `--out` that the
+   operating system refuses to change. The latter ends with exit 3 and a message that an earlier output
+   may remain.
+
 ## Normalized record classes
 
 - `provenance.evidence_attestation`
@@ -63,9 +91,11 @@ Research Contract v1.0 does not contain enough fields to reconstruct generic ind
 ## Exit codes
 
 - `0`: normalization completed with no blocking contradictions.
-- `2`: normalization completed and one or more blocking contradictions were emitted.
-- `66`: invalid/missing JSON input or identity-policy file.
+- `2`: blocking contradictions were emitted, or a REJECT was written (pin, wrong command line, unusable shape).
+- `3`: `--out` cannot be used or written; no result of this run exists.
+- `66`: the bundle or the identity policy is not one readable I-JSON object (REJECT written). The gate
+  preflight (`trusted_gate_pin_r2.py`) reports this case as `2`.
 
 ## Trust / release boundary
 
-The overlay remains outside the frozen ARK-Core v1.0.5 integrity surface. A green core freeze gate does not cover this adapter. Promotion requires an explicit adapter freeze/package integrity decision, regenerated DDE→ARK→USK fixtures, adversarial CI, independent review and authenticated release provenance.
+The implementation under `integration/` is outside the ARK-Core freeze manifest and release bundle. A green core freeze gate covers this text and the vectors, not the adapter. Promotion requires an explicit adapter freeze/package integrity decision, regenerated DDE→ARK→USK fixtures, adversarial CI, independent review and authenticated release provenance.
