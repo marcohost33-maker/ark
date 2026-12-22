@@ -1,6 +1,85 @@
 {
   "created_utc": "__NORMALIZED__",
-  "gate_results": [],
+  "gate_results": [
+    {
+      "gate": "kernel.files",
+      "ignored": [],
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "files": [
+        "kernel.env.json",
+        "kernel.events.json",
+        "kernel.model.json",
+        "kernel.plan.json",
+        "kernel.schema.json"
+      ],
+      "gate": "kernel.structure",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "kernel.content_hash",
+      "mismatched": [],
+      "neg_ids": [],
+      "not_verified": [],
+      "result": "PASS",
+      "verified": [
+        "kernel.env.json",
+        "kernel.events.json",
+        "kernel.model.json",
+        "kernel.plan.json",
+        "kernel.schema.json"
+      ]
+    },
+    {
+      "digest": "jcs-sha256:c8900dbbdba7920d30235afa2c563c38e81ce14e0a7b0715ff794db888ec8168",
+      "gate": "kernel.set",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "plan.root_method",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "plan.baseline",
+      "neg_ids": [],
+      "result": "NOT_APPLICABLE"
+    },
+    {
+      "gate": "report.schema",
+      "neg_ids": [],
+      "result": "PASS"
+    },
+    {
+      "gate": "registry.contracts",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "events",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "metrics",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "contradictions",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
+      "gate": "provenance",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    }
+  ],
   "hard_fail": [],
   "known_issues": [],
   "metrics": [],

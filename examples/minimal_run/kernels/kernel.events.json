@@ -1,9 +1,21 @@
 {
-  "content_hash": "sha256:4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d",
+  "content_hash": "jcs-sha256:efdb6ff1cfe52c3cbdaef50417e525622e92ba38f6647177ee85bc6e942afa6d",
   "version": "1.0.0",
   "payload": {
     "kind": "events",
-    "t_grid": [0.0, 1.0, 2.0, 3.0, 4.0],
-    "score": [0.0, 0.1, 0.9, 0.1, 0.0]
+    "t_grid": [
+      0.0,
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "score": [
+      0.0,
+      0.1,
+      0.9,
+      0.1,
+      0.0
+    ]
   }
 }

@@ -1,0 +1,201 @@
+# Changelog
+
+All notable changes to ARK-Core. Format: [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/);
+versions follow [SemVer 2.0.0](https://semver.org/spec/v2.0.0.html) with the verdict-aware bump rules of
+`SPECS/VERSIONING_POLICY_v1.md` section 3: a validator's output is its API, so every change that can alter a
+verdict for some input is at least MINOR, and every loosening is named below as **verdict-loosening**.
+
+A version is released when the tag `v<VERSION>` exists and the release workflow attested its bundle
+(`ARK-Core_v<VERSION>_freeze.tar`); until then its date reads "unreleased".
+
+## [Unreleased]
+
+## [1.3.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled
+`gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; exit codes changed
+only for output that cannot be written and for an empty `--policy` (see Fixed).
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.
+  Values of any other form keep their verdict, unless the caller passes `--require-content-hash`.
+- `format: date-time`: ISO 8601 forms outside RFC 3339 (see Fixed).
+- `validate_run --policy ""` (an unset CI variable) is `NEG.POLICY.UNREADABLE`. Before, the option was dropped and
+  the `policy.json` of the run applied, whose waivers the caller wanted to exclude.
+- `validate_run`: `"payload": null` is `NEG.KERNEL.MISSING_PAYLOAD`. `{}` and `[]` keep passing.
+- `validate_run`: a plan with `payload.baseline_id` needs a matching, usable `kernel.baseline.json`. Before, the
+  member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT.
+
+### Added
+- `SPECS/KERNEL_CONTENT_HASH_v1.md` and `TOOLS/kernel_hash.py`: a defined, verifiable `content_hash`, SHA-256
+  over the RFC 8785 (JCS) encoding of the kernel without that member. Print, `--check`, `--write`.
+- `NEG.KERNEL.HASH_MISMATCH` (always checked) and `NEG.KERNEL.HASH_UNVERIFIABLE` (only with
+  `--require-content-hash` / `require_content_hash=True`); both HARD_FAIL and non-downgradable.
+- Kernel set digest: `validate_run --expect-kernel-set` / `expect_kernel_set=`, `kernel_hash --set` and
+  `NEG.KERNEL.SET_MISMATCH` (HARD_FAIL, non-downgradable). A `content_hash` cannot show that two kernels were
+  swapped, one was added, or one was changed and hashed again; a digest over names and hashes that the caller
+  got from outside the run can.
+- `NEG.BASELINE.NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE` and `INVALID_METRIC_SNAPSHOT` are now reported
+  by `validate_run` (gate `plan.baseline`). With them `REVIEW` and `ACCEPT_WITH_NOTES` are reachable.
+- `gate_results` of `validate_run`, until now always `[]`, names every catalog step with `PASS`, `FAIL`,
+  `NOT_VERIFIED`, `NOT_APPLICABLE` or `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`). `ACCEPT` no longer
+  hides that events, metrics, contradictions, provenance and registry are not checked by this tool.
+- Tests: number encoding against the SHA-256 the JCS project publishes for its ES6 test file, an expectation that
+  does not come from this repository.
+- Tests: every NEG ID of the run gate has an input that triggers it; IDs that are mapped but emitted by no
+  tool are listed in `SPECS/NEG_SEVERITY_MAPPING_v1.md`; `TOOLS/` may import only listed modules, so the rule
+  "no random, no ML" of `AGENTS.md` is a gate instead of a convention.
+
+### Fixed
+- `validate_run`: `content_hash` was only checked for presence. A run with a changed payload, under the old
+  hash or under `"x"`, was accepted with exit 0, and none of the five hashes in `examples/minimal_run`
+  matched its file. The example now carries verified hashes.
+- `format: date-time` was documented as RFC 3339 but accepted what `datetime.fromisoformat` accepts: basic
+  format, week dates, a space for `T`, missing minutes, `+0000`. That set also depends on the Python version.
+- `validate_run`: a stdout that cannot be written (`/dev/full`, closed pipe) ended in a traceback with exit 1, which
+  `--strict-exit` defines as REJECT. It is now a tool error: 2 with `--strict-exit`, 1 without. A path that stdout
+  cannot encode is printed with escapes instead of ending in exit 1. An unwritable stderr changes no exit code.
+- `validate_run`: a run directory whose name is not UTF-8 or holds a noncharacter gave a report that `ark_json`
+  itself refuses. Such names are now written with escapes.
+- `examples/run_pipeline.py` read JSON with Python's lax parser instead of `ark_json`.
+
+## [1.2.0] - 2026-12-05
+
+**Classification (VERSIONING_POLICY section 3): MINOR**, because of the one verdict-loosening below.
+No NEG ID, CLI flag, schema or exit code changed.
+
+**Verdict-loosening** (VERSIONING_POLICY section 3.1): inputs that failed before and pass now.
+- `release_bundle`: a release whose `VERSION` carries SemVer build metadata (`1.2.0+build.1`) could not be
+  built, pinned or verified, because the `+` in its own `artifacts/FREEZE_MANIFEST_v<VERSION>.json` was
+  refused. That one path is now accepted, by exact equality; `+` stays refused in every other member
+  (Codex P2 on #44). Affected ID: `NEG.ARCHIVE.UNSAFE_MEMBER`.
+
+### Fixed
+- `version_bump`: the rollback after a failed bump removed every path that had not existed before the
+  bump, including one the bump never created. A bundle pin for the new version that appeared while
+  `freeze_manifest --regenerate` ran (before the bump's own `release_bundle --pin` step) was deleted, and
+  the bump still reported "every file the bump touched was restored". Now a path absent before is removed
+  only if the bump wrote it or started the tool step that writes it; any other is kept and reported as
+  `ROLLBACK INCOMPLETE` (GPT-6 R5 NR-ARK-R5-001, still present at `main` 2834a28; red before, green
+  after). Release tooling only: no validator, NEG ID, CLI flag, schema or exit code changed.
+- `version_bump`: the fix above still decided "absent before" once, before the first write. A new manifest
+  or bundle pin of unknown origin that appeared after that look was overwritten without a word, and a
+  later failure deleted it and reported a full restore. Both paths are now created exclusively: a path
+  that is already taken stops the bump and the file is kept (red at `main` 6f067d5, green after).
+- `version_bump`: the rollback restored every path the bump had written, also one another writer changed
+  after the bump's write (a replaced new pin, an edited lockstep file), and reported a full restore. The
+  bump now remembers the bytes it left at each path, as written, not read back (a read-back can pick up
+  a foreign write that lands right after the bump closed the file), and the rollback keeps and names a
+  path that no longer holds them (GPT-6.2 R2 NR-R2-ARK-01/02; red before, green after). A path a failed
+  tool step was writing is still the bump's own and is restored. Release tooling only.
+- `version_bump`: the rewrite of a lockstep line replaced every occurrence of the old version, so another
+  number starting with it changed too (`ruff 0.15.18` became `0.16.08` for 0.15.1 -> 0.16.0). Now every
+  occurrence that is the version as a whole token, and nothing else (`0.15.1-rc.1` and `0.15.1+build.2` are
+  other versions). An intermediate fix (first occurrence
+  only, never on `main`) left `AGENTS.md` naming the previous version's freeze manifest after a bump,
+  because that line names the version twice; `version_drift` now refuses a stale manifest path on the `AGENTS.md`
+  and `README.md` lockstep lines, and a lockstep line that does not name the old version stops the bump. Release tooling only.
+- `release_bundle` tests and `SPECS/ARCHIVE_CONFORMANCE_v1.md`: the single-byte property claimed that
+  every change of a valid bundle fails the closed-world check. A change inside the manifest's
+  `created_utc` member passes it, as the spec's claim ceiling allows: the check reads only the
+  manifest's `artifact` value and its `files` entries, so no hash binds that member; only the expected
+  digest does. Found when a bumped 1.3.0 copy moved a seeded position onto it. An exhaustive probe
+  (every bit of the bundled manifest, one seeded bit of every byte of every header block, every
+  byte of the end-of-archive padding) found accepted single-bit changes in that member's name and
+  value only. The test now requires every change to fail against the digest and every change
+  outside that member to fail without it; new tests pin the rest of the boundary (layout, order,
+  extra keys, a missing `created_utc`), and the spec names what the check reads. The verifier is
+  unchanged.
+- `freeze_manifest`: `--regenerate` and `--add` stamped a new `created_utc` even when no frozen file had
+  changed. That changed the manifest bytes and so the pinned bundle digest without any content change.
+  A re-freeze of unchanged content now leaves the manifest byte-identical; a changed file list still gets
+  a new freeze time. No verdict changes: `created_utc` is not read by the freeze gate.
+
+## [1.1.0] - 2026-11-22
+
+First tagged release. Baseline: the frozen origin archive `ARK-Core_v1.0.5_freeze.zip`
+(SHA-256 `3f515f30…`, `SOURCES.md`), imported as commit `b746b6d`; 1.0.5 itself was never tagged.
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** Measured against `b746b6d`: 9 NEG IDs added and
+none removed or renamed; CLI flags only added; no schema in `SCHEMAS/` changed; the default exit-code
+contract of `validate_run` unchanged (0 = report written, 1 = failure; exit 2 exists only under the new
+opt-in `--strict-exit`); no non-downgradable ID became downgradable. Hence not MAJOR. Several
+tightenings and exactly one verdict-loosening (below) make it more than PATCH.
+
+### Added
+- `validate_run --policy FILE`: explicit policy loading with shape validation before use (#18,
+  `docs/POLICY_LOADING.md`).
+- `validate_run --strict-exit` (opt-in): the exit code carries the verdict — 0 ACCEPT/ACCEPT_WITH_NOTES,
+  1 REJECT, 2 tool error, 3 REVIEW (#37, `SPECS/REPORTING_POLICY_v1.md`, golden vectors `TESTVECTORS/exit/`).
+- NEG IDs: `NEG.KERNEL.UNREADABLE`, `NEG.KERNEL.NAME_CASE_MISMATCH`, `NEG.POLICY.UNREADABLE`,
+  `NEG.PROV.DUPLICATE_ID`, `NEG.PROV.MISSING_ID`, `NEG.PROV.UNKNOWN_EDGE_TYPE`,
+  `NEG.ARCHIVE.UNPINNED_REQUIRED_FILE`, `NEG.ARCHIVE.NONCANONICAL`, `NEG.ARCHIVE.UNSAFE_MEMBER`
+  (the `NEG.KERNEL.MISSING_<NAME>` family already existed in 1.0.5; only its matching changed, below).
+- Integrity and release tools (stdlib only): `freeze_manifest` (NG-002 freeze gate with a required
+  coverage policy), `release_gate` (tag == `v<VERSION>`), `release_sbom` (runtime + build CycloneDX SBOMs
+  checked against the hash-locked pins), `release_bundle` (canonical, byte-identical software bundle with a
+  closed-world `--verify`), `version_bump` (this release procedure as one command; a failure after its
+  first write restores every file it touched or reports `ROLLBACK INCOMPLETE`), and the shared grammars
+  `ark_semver` (SemVer 2.0.0) and `ark_json` (I-JSON, RFC 7493).
+- Release workflow: build-provenance attestation over bundle, SBOMs and manifest; tag job runs every
+  `ci.yml` gate first (#39, #42, #43, #44).
+- Single source of truth `VERSION` with a lockstep gate on every PR (#39); `CHANGELOG.md`.
+
+### Changed
+Tightenings: inputs that passed before and are refused now.
+- Policy levers can no longer downgrade a non-downgradable ID: `waivers`/`known_issues` were a bypass
+  (#32); all `NEG.KERNEL.*` and `NEG.POLICY.UNREADABLE` are non-downgradable.
+- Kernel files are matched by exact, case-sensitive name on every file system: `kernels/kernel.PLAN.json`
+  was counted as the plan on Windows/macOS while its root method went unchecked (#32).
+- Kernel `version` must be strict SemVer 2.0.0 with ASCII digits and no trailing newline (#6, #39).
+- The root method is read from `kernel.plan.json` `payload.root.METHOD`; an unknown or missing method is
+  `NEG.ROOT.UNKNOWN_METHOD` instead of a silent `brentq` fallback (#32).
+- `format: date-time` is enforced, closed-world: the set of checked formats no longer depends on which
+  optional packages are installed (#18, #43). The schemas use no other format, so no verdict loosened.
+- Provenance: `used`/`wasDerivedFrom` edges are reference-checked in PROV-DM direction; unknown edge
+  types, nodes without a string id and duplicate ids are refused (were ignored) (#32).
+- Contradiction DSL: the whole expression tree is shape-checked (no short-circuit loophole); a JSON
+  boolean is not a number (#32).
+- Event hysteresis: `delta >= 0`, `min_support >= 1`, `min_duration >= 0` are enforced (#32).
+- Severity levers `waived_issue_ids`/`known_issue_ids` must be collections; a string waived every ID it
+  contained as a substring (#35, not reachable through the CLI).
+- All JSON that decides a verdict is parsed as I-JSON: duplicate member names, `NaN`/`Infinity` and
+  surrogate/noncharacter code points are refused (kernel -> `NEG.KERNEL.UNREADABLE`, policy ->
+  `NEG.POLICY.UNREADABLE`, manifest -> `NEG.ARCHIVE.MANIFEST_MISMATCH`) (#45).
+- Python floor 3.12 (#23); CI tests Windows and macOS with 3.12 and Ubuntu with 3.13.
+
+**Verdict-loosening** (VERSIONING_POLICY section 3.1): inputs that failed before and pass now.
+- `validate_run`: a run directory given with a trailing path separator (`--run "...\run\"` on Windows,
+  `run/`) produced an empty `run_id` and REJECT (`NEG.REPORT.SCHEMA_INVALID`); the same run is now judged
+  like its canonical path, i.e. ACCEPT when it is valid (#34). Affected ID: `NEG.REPORT.SCHEMA_INVALID`
+  for that input only.
+
+### Fixed
+Crash-to-report fixes that keep the documented verdict (PATCH class).
+- Malformed or unmaterialisable kernel JSON (bad syntax, int-digit limit, recursion limit) and an
+  unlistable `kernels/` crashed `validate_run`; they are now REJECT reports (#32).
+- A policy that cannot be established ended in a traceback with no report, leaving an older ACCEPT report
+  in place; the CLI now writes a REJECT report with `NEG.POLICY.UNREADABLE` (#33). An internal crash
+  removes a stale report where possible (#37).
+- `--out report.json` without a directory part crashed (#33).
+- `find_root_bracketed(method=<non-string>)` raised instead of returning an unknown-method result (#35).
+- Release path: the SBOM step called an invalid `cyclonedx-py` option and would have failed the first tag
+  (#42).
+
+### Security
+- Hash-locked dependencies (`--require-hashes --only-binary=:all:`) for CI and release; GitHub Actions
+  pinned by commit SHA and audited by zizmor on every PR (#3, #43).
+- The release bundle verifier never parses untrusted archives with `tarfile`; members are restricted to
+  safe, case-unique, non-device paths (`COM0`-`COM9`, `LPT0`-`LPT9` included) (#44, #45).
+
+## [1.0.5] - 2026-03-11 (origin freeze, never tagged)
+
+The frozen origin archive `ARK-Core_v1.0.5_freeze.zip` (code date 2026-03-11, SHA-256 `3f515f30…`),
+imported unchanged as commit `b746b6d` on 2026-06-03 (`SOURCES.md`): 4 JSON Schemas, 14 specs, 6 Python
+validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity_mapping`, `root_finding`,
+`contradiction_rules`), test vectors and a per-file SHA-256 manifest. No tag or attested artifact exists
+for 1.0.5; it is the baseline that 1.1.0 is classified against.
+
+[Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

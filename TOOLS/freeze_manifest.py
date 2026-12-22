@@ -20,12 +20,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from fnmatch import fnmatch
 from typing import Dict, List, Set
 
+# ``python -I`` implies ``-P`` (3.11+): the script's directory is not on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
+
 # Default freeze manifest, relative to the repository root.
-DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.0.5.json")
+DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.3.0.json")
 
 # Paths (relative, POSIX-style) excluded from the manifest's own file list.
 # The manifest cannot contain its own hash (chicken/egg); excluding it is correct,
@@ -36,7 +42,10 @@ SELF_EXCLUDE = {DEFAULT_MANIFEST.replace(os.sep, "/")}
 # Keep this in sync with docs/FREEZE_COVERAGE_POLICY.md.
 REQUIRED_EXACT_PATHS = {
     ".gitattributes",
+    "CHANGELOG.md",
+    "LICENSE",
     "README.md",
+    "VERSION",
     "docs/FREEZE_COVERAGE_POLICY.md",
     "docs/architecture_overview.md",
 }
@@ -77,7 +86,7 @@ def discover_required_paths(root: str) -> Set[str]:
 
     This intentionally uses an explicit allowlist of integrity-relevant file classes,
     not "all files in the repo": roadmap/process/support files may change outside the
-    frozen ARK v1.0.5 evidence surface, while validators, specs, schemas, testvectors,
+    frozen ARK evidence surface, while validators, specs, schemas, testvectors,
     freeze docs, and LF normalization are load-bearing and must trip NG-002 if unpinned.
     """
     required: Set[str] = set()
@@ -115,9 +124,14 @@ def compute_entries(root: str, paths: List[str]) -> List[Dict[str, object]]:
     return entries
 
 
+def strict_json_loads(text: str) -> object:
+    """I-JSON parse (RFC 7493), see ``ark_json``. Kept as the public name used since #45."""
+    return ark_json.loads(text)
+
+
 def load_manifest(manifest_path: str) -> Dict[str, object]:
     with open(manifest_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        return strict_json_loads(f.read())
 
 
 def verify_manifest(manifest_path: str, root: str | None = None) -> List[str]:
@@ -129,7 +143,10 @@ def verify_manifest(manifest_path: str, root: str | None = None) -> List[str]:
     neg: List[str] = []
     try:
         manifest = load_manifest(manifest_path)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        # ValueError covers JSONDecodeError, duplicate keys and NaN/Infinity (strict_json_loads).
+        return ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+    if not isinstance(manifest, dict):
         return ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
 
     files = manifest.get("files")
@@ -168,6 +185,22 @@ def verify_manifest(manifest_path: str, root: str | None = None) -> List[str]:
     return sorted(set(neg))
 
 
+def _refreeze(manifest: Dict[str, object], entries: List[Dict[str, object]]) -> Dict[str, object]:
+    """Set ``files``; stamp ``created_utc`` only when the frozen content changed.
+
+    ``created_utc`` is the time of the freeze, and a freeze is its file list. Re-freezing
+    an unchanged tree used to write a new timestamp, which changed the manifest bytes and
+    with them the pinned release-bundle digest although no frozen byte had changed
+    (lesson of #49/#50). Now a re-freeze of unchanged content returns the manifest as it
+    was, so ``--regenerate`` and ``--add`` are idempotent to the byte.
+    """
+    if manifest.get("files") == entries and isinstance(manifest.get("created_utc"), str):
+        return manifest
+    manifest["files"] = entries
+    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
+    return manifest
+
+
 def regenerate_manifest(manifest_path: str, root: str | None = None) -> Dict[str, object]:
     """Re-freeze from current manifest paths plus all required policy paths."""
     root = root or _repo_root()
@@ -178,9 +211,7 @@ def regenerate_manifest(manifest_path: str, root: str | None = None) -> Dict[str
         if isinstance(e, dict) and isinstance(e.get("path"), str)
     }
     paths.update(discover_required_paths(root))
-    manifest["files"] = compute_entries(root, sorted(paths))
-    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
-    return manifest
+    return _refreeze(manifest, compute_entries(root, sorted(paths)))
 
 
 def add_paths(
@@ -208,9 +239,7 @@ def add_paths(
             raise FileNotFoundError(f"cannot add non-existent file: {rel}")
         covered.add(rel)
     covered.update(discover_required_paths(root))
-    manifest["files"] = compute_entries(root, sorted(covered))
-    manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
-    return manifest
+    return _refreeze(manifest, compute_entries(root, sorted(covered)))
 
 
 if __name__ == "__main__":
@@ -234,18 +263,20 @@ if __name__ == "__main__":
 
     if args.add:
         new_manifest = add_paths(args.manifest, args.add)
-        with open(args.manifest, "w", encoding="utf-8") as f:
+        with open(args.manifest, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
             json.dump(new_manifest, f, indent=2)
             f.write("\n")
         print(f"added {len(args.add)} path(s); manifest now pins {len(new_manifest['files'])} files")
         sys.exit(0)
 
     if args.regenerate:
+        before = load_manifest(args.manifest)
         new_manifest = regenerate_manifest(args.manifest)
-        with open(args.manifest, "w", encoding="utf-8") as f:
+        with open(args.manifest, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
             json.dump(new_manifest, f, indent=2)
             f.write("\n")
-        print(f"re-froze {args.manifest} ({len(new_manifest['files'])} files)")
+        verb = "already frozen, unchanged:" if new_manifest == before else "re-froze"
+        print(f"{verb} {args.manifest} ({len(new_manifest['files'])} files)")
         sys.exit(0)
 
     negs = verify_manifest(args.manifest)

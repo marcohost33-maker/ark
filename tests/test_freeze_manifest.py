@@ -19,7 +19,7 @@ def freeze_mod():
 
 def test_freeze_manifest_in_sync_against_repo(freeze_mod):
     """Sync case -> green: the committed manifest matches the working tree."""
-    negs = freeze_mod.verify_manifest(str(ROOT / "artifacts" / "FREEZE_MANIFEST_v1.0.5.json"))
+    negs = freeze_mod.verify_manifest(str(ROOT / freeze_mod.DEFAULT_MANIFEST))
     assert negs == [], negs
 
 
@@ -136,14 +136,38 @@ def test_freeze_gate_red_on_malformed_manifest(freeze_mod, tmp_path):
     assert "NEG.ARCHIVE.MANIFEST_MISMATCH" in negs
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"files": [], "files": [{"path": "TOOLS/known.py"}]}',  # duplicate key (I-JSON)
+        '{"artifact": NaN, "files": [{"path": "TOOLS/known.py"}]}',  # non-finite number
+        '[{"path": "TOOLS/known.py"}]',  # not an object: was an AttributeError crash
+    ],
+    ids=["duplicate-key", "nan", "not-an-object"],
+)
+def test_freeze_gate_red_on_non_strict_manifest_json(freeze_mod, tmp_path, text):
+    repo = tmp_path / "r4"
+    (repo / "artifacts").mkdir(parents=True)
+    mpath = repo / "artifacts" / "manifest.json"
+    mpath.write_text(text, encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+
+
+def test_strict_json_loads_accepts_what_json_accepts_otherwise(freeze_mod):
+    text = '{"a": 1, "b": [1.5, -2, null, true], "c": {"a": "x"}}'
+    assert freeze_mod.strict_json_loads(text) == json.loads(text)
+
+
 def test_freeze_gate_red_if_manifest_pins_itself(freeze_mod, tmp_path):
     """The manifest must never pin its own path (chicken/egg) -> drift signal."""
     repo = tmp_path / "r4"
     (repo / "artifacts").mkdir(parents=True)
-    real = repo / "artifacts" / "FREEZE_MANIFEST_v1.0.5.json"
+    # The manifest at the path the gate excludes as "itself" (DEFAULT_MANIFEST), pinning that path.
+    self_rel = freeze_mod.DEFAULT_MANIFEST.replace("\\", "/")
+    real = repo / self_rel
     manifest = {
         "artifact": "x",
-        "files": [{"path": "artifacts/FREEZE_MANIFEST_v1.0.5.json", "sha256": "0", "bytes": 0}],
+        "files": [{"path": self_rel, "sha256": "0", "bytes": 0}],
     }
     real.write_text(json.dumps(manifest), encoding="utf-8")
     negs = freeze_mod.verify_manifest(str(real), root=str(repo))
@@ -213,7 +237,7 @@ def test_add_paths_is_idempotent(freeze_mod, tmp_path):
 def test_committed_manifest_pins_the_integrity_tool_itself(freeze_mod):
     """Issue #9 regression: the freeze tool + its tests are pinned by their own gate."""
     manifest = freeze_mod.load_manifest(
-        str(ROOT / "artifacts" / "FREEZE_MANIFEST_v1.0.5.json")
+        str(ROOT / freeze_mod.DEFAULT_MANIFEST)
     )
     pinned = {e["path"] for e in manifest["files"]}
     for required in (
@@ -228,8 +252,32 @@ def test_committed_manifest_pins_the_integrity_tool_itself(freeze_mod):
 def test_committed_manifest_covers_every_required_policy_path(freeze_mod):
     """ARK-NG-002 coverage-policy regression: no required class may be silently unpinned."""
     manifest = freeze_mod.load_manifest(
-        str(ROOT / "artifacts" / "FREEZE_MANIFEST_v1.0.5.json")
+        str(ROOT / freeze_mod.DEFAULT_MANIFEST)
     )
     pinned = {e["path"] for e in manifest["files"]}
     required = freeze_mod.discover_required_paths(str(ROOT))
     assert required <= pinned, f"unpinned required files: {sorted(required - pinned)}"
+
+
+def test_refreeze_of_unchanged_content_is_byte_idempotent(freeze_mod, tmp_path):
+    """A re-freeze without a content change must not move created_utc (and with it the bundle pin)."""
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    first = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    first["created_utc"] = "2000-01-01T00:00:00+00:00"  # any earlier freeze time
+    mpath.write_text(json.dumps(first), encoding="utf-8")
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert again == first
+    assert freeze_mod.add_paths(str(mpath), [first["files"][0]["path"]], root=str(repo)) == first
+
+
+def test_refreeze_of_changed_content_gets_a_new_freeze_time(freeze_mod, tmp_path):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    first = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    first["created_utc"] = "2000-01-01T00:00:00+00:00"
+    mpath.write_text(json.dumps(first), encoding="utf-8")
+    (repo / "data.txt").write_text("grown content here\n", encoding="utf-8")
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert again["created_utc"] != "2000-01-01T00:00:00+00:00"
+    assert again["files"] != first["files"]
