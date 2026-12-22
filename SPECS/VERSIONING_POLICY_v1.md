@@ -108,6 +108,6 @@ therefore needs a consumer migration plan and owner approval.
 ## 6. Current state (2026-12-22)
 `v1.1.0` (commit `6019b44`, 2026-11-22) and `v1.2.0` (commit `39d752b`, 2026-12-05) are tagged and
 released, so both are closed (section 5, step 5). `VERSION` is `1.3.0` as a release candidate: MINOR
-because of two new NEG IDs, a new flag, filled `gate_results` and tightened checks, without a
+because of new NEG IDs, new flags, filled `gate_results` and tightened checks, without a
 verdict-loosening (`CHANGELOG.md`). Releasing it (merging, then pushing the tag `v1.3.0`) is the
 owner's decision.

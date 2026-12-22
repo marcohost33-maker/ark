@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -108,18 +110,12 @@ def test_strict_reject_exits_one(tmp_path):
     assert _status(out) == "REJECT"
 
 
-def test_strict_review_exits_three(tmp_path, monkeypatch):
-    # No finding validate_run routes today is downgradable to SOFT_FAIL, so a
-    # REVIEW verdict is injected; the CLI mapping is what is under test.
+def test_strict_review_exits_three(tmp_path):
     run = _write_run(tmp_path / "run")
-    real = vr.validate_run
-
-    def review(run_dir, policy=None, require_content_hash=False):
-        report = real(run_dir, policy=policy)
-        report["status"] = "REVIEW"
-        return report
-
-    monkeypatch.setattr(vr, "validate_run", review)
+    baseline = {"baseline_id": "B", "baseline_version": "1", "metric_snapshot": {"METRIC.x": 1}}  # no scope
+    for name, payload in (("plan", {"baseline_id": "B"}), ("baseline", baseline)):
+        text = json.dumps({**GOOD, "payload": payload})
+        (run / "kernels" / f"kernel.{name}.json").write_text(text, encoding="utf-8")
     out = tmp_path / "r.json"
     assert _main(["--run", str(run), "--out", str(out), "--strict-exit"]) == 3
     assert _status(out) == "REVIEW"
@@ -209,3 +205,19 @@ def test_process_missing_schema_is_tool_error_end_to_end(tmp_path):
     out.write_text(json.dumps({"status": "ACCEPT", "run_id": "stale"}), encoding="utf-8")
     assert _cli(tools / "validate_run.py", "--run", str(run), "--out", str(out), "--strict-exit") == 2
     assert not out.exists()
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+@pytest.mark.parametrize("flags, code", [([], 1), (["--strict-exit"], 2)])
+@pytest.mark.parametrize("unbuffered", [False, True])
+def test_a_failing_stdout_is_a_tool_error_not_a_verdict(tmp_path, flags, code, unbuffered):
+    """Uncaught it was exit 1 (= REJECT) or, buffered, 120 on interpreter exit."""
+    run = _write_run(tmp_path / "run")
+    # Set explicitly: many CI and cloud shells export PYTHONUNBUFFERED=1, which would hide the buffered case.
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
+    if unbuffered:
+        env["PYTHONUNBUFFERED"] = "1"
+    with open("/dev/full", "w") as full:
+        done = subprocess.run([sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), *flags],
+                              stdout=full, stderr=subprocess.PIPE, text=True, env=env)
+    assert done.returncode == code and "cannot write to stdout" in done.stderr

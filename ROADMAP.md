@@ -11,7 +11,7 @@
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **653 passed, 1 skipped** (lokal 2026-12-22, Linux, py3.13) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **711 passed, 1 skipped** (lokal 2026-12-22, Linux, py3.13) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -94,10 +94,13 @@
 Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklassen, je am eigenen Code gesucht.
 - [x] **`content_hash` war nur Zierde:** geänderter Payload unter altem Hash oder unter `"x"` -> ACCEPT, Exit 0; keiner der fünf Beispiel-Hashes passte zu seiner Datei. Jetzt definiertes, nachrechenbares Verfahren (`SPECS/KERNEL_CONTENT_HASH_v1.md`, RFC 8785 + SHA-256), falsche Angabe immer REJECT, unbekanntes Verfahren benannt und mit `--require-content-hash` REJECT. Kanonisierung gegen zwei fremde Implementierungen geprüft (Node.js: 1,5 Mio. Zahlen; `rfc8785`: 120 000 Dokumente; 6 Referenzdateien des JCS-Projekts): 0 Abweichungen.
 - [x] **ACCEPT sagte nicht, was geprüft wurde:** `gate_results` war immer `[]`. Jetzt je Katalogschritt PASS/FAIL/NOT_VERIFIED/NOT_APPLICABLE/NOT_EVALUATED; leerer Input ist nie PASS.
-- [x] **Befunde, die nie feuern können:** jede NEG-ID des Run-Gates hat einen auslösenden Test; 13 zugeordnete, aber von keinem Werkzeug gemeldete IDs stehen in `SPECS/NEG_SEVERITY_MAPPING_v1.md`, Test hält die Liste aktuell.
+- [x] **Befunde, die nie feuern können:** jede NEG-ID des Run-Gates hat einen auslösenden Test; 9 zugeordnete, aber von keinem Werkzeug gemeldete IDs stehen in `SPECS/NEG_SEVERITY_MAPPING_v1.md`, Test hält die Liste aktuell.
 - [x] `date-time` ist RFC 3339 statt „was die Python-Version gerade parst“.
 - [x] „Kein Zufall, kein ML in `TOOLS/`“ ist ein Test (geschlossene Importliste) statt nur eine Regel.
-- [ ] Nächster Schritt: die 13 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Vorschlag: `NEG.BASELINE.*` zuerst, weil `kernel.baseline.json` schon einen Vertrag hat.
+- [x] **Selbstangriff auf den eigenen Stand** (gleicher Tag): Rollentausch zweier Kernel, zusätzlicher Kernel und neu gehashter Payload gingen trotz gültiger Hashes durch. Jetzt Set-Digest über Namen und Hashes, vom Aufrufer mit `--expect-kernel-set` fixierbar.
+- [x] `NEG.BASELINE.NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE`, `INVALID_METRIC_SNAPSHOT` werden gemeldet, sobald der Plan eine Baseline wählt. Damit sind REVIEW und ACCEPT_WITH_NOTES erstmals erreichbar.
+- [x] Zahlenkodierung gegen die veröffentlichte Prüfsumme der ES6-Testdatei des JCS-Projekts: 10 Mio. Zeilen gleich (lokal 2026-12-22), die ersten 10 000 dauerhaft im Test.
+- [ ] Nächster Schritt: die 9 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Für `baseline_type`, `selection_policy` und `created_utc` fehlt noch eine NEG-ID (Spec-Entscheid).
 
 ## Offen / zu entscheiden
 - **Release 1.3.0 freigeben** (Owner): Merge, dann Tag `v1.3.0`. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
@@ -107,5 +110,4 @@ Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklasse
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.
 - Optional (Owner, Verdikt-Verschärfung = MINOR): Closed-World-Check verlangt ein kanonisch geschriebenes Manifest (bindet Layout, Reihenfolge, Zusatzschlüssel; der Wert von `created_utc` bliebe ungebunden, Authentizität weiter nur über Digest/Attestierung).
-- REVIEW und ACCEPT_WITH_NOTES sind aus eigenen `validate_run`-Befunden derzeit unerreichbar (alle gerouteten NEG-IDs non-downgradable): gewollt oder fehlt ein downgradebarer Check?
 - Verhältnis zu den übrigen Governance-Stack-Säulen (Cross-Referenz-Specs).

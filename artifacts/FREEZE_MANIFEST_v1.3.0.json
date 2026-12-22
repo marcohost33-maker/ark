@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-22T12:41:24.557725+00:00",
+  "created_utc": "2026-12-22T20:19:40.681590+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "ee57bfa7ce83b485045a24ba349585e4cdbabf1790648142bbc252cb7ac92478",
-      "bytes": 13777
+      "sha256": "0fa629eea3c00a857a640931301aa051af1a17ff787a80c91b4fbd250fec849b",
+      "bytes": 15236
     },
     {
       "path": "LICENSE",
@@ -19,8 +19,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "77c909be2ff1dc81a9da771ad1085944e2453398dad4ff873779cb923731fe75",
-      "bytes": 3370
+      "sha256": "ed83db258f5670237e235da73a86fc2ab0191ca1f0e6a41f24cecc3c237240ec",
+      "bytes": 3573
     },
     {
       "path": "SCHEMAS/gate_report.schema.json",
@@ -54,8 +54,8 @@
     },
     {
       "path": "SPECS/BASELINE_POLICY_v1.md",
-      "sha256": "881da084c6aecc4523643e5aa171cca2a3c4e20ce3afe1fc8aa379e20d3bf41d",
-      "bytes": 477
+      "sha256": "64d02a6563fa145d9cdf8220b90e856802320890baf6c68998fbd0fcf771472c",
+      "bytes": 1888
     },
     {
       "path": "SPECS/CALIBRATION_v1.md",
@@ -79,13 +79,13 @@
     },
     {
       "path": "SPECS/KERNEL_CONTENT_HASH_v1.md",
-      "sha256": "7c780beff09ee89cdec31b7fdc3032ac19091857c9a2af91242f9f0daa7d2778",
-      "bytes": 3262
+      "sha256": "cb2c874502aa6a91849f2cba44b8fb11cfbc2177810583ba101206b1f4e87338",
+      "bytes": 4969
     },
     {
       "path": "SPECS/NEG_SEVERITY_MAPPING_v1.md",
-      "sha256": "2ef684cb07a9a35da15b92bf3d4c0aad05d7712fe68855761f724352b219628c",
-      "bytes": 2755
+      "sha256": "331ab72f2c4772fc292f780c3465eb649ff1eb2ce116d4aa7d5e8310761ef066",
+      "bytes": 3120
     },
     {
       "path": "SPECS/PROVENANCE_MINIMAL_v1.md",
@@ -99,8 +99,8 @@
     },
     {
       "path": "SPECS/REPORTING_POLICY_v1.md",
-      "sha256": "f3df49839244b8179caafbca8cc274f23eec313d3e2cffe5c58fe3737e9ddf15",
-      "bytes": 2859
+      "sha256": "11bcc1a82c6ac320fc57d0629ce0cf86b91213e3a2f73bf90c57b1907d191ea9",
+      "bytes": 3178
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -119,8 +119,8 @@
     },
     {
       "path": "SPECS/VERSIONING_POLICY_v1.md",
-      "sha256": "61cda37c69ec8685946295f90e3f8096d876a3aeb9e2c301b3651142b04450db",
-      "bytes": 8554
+      "sha256": "503e80de4efdd055d73fb795382219ce00228d14135d9314fb4e019e460c0710",
+      "bytes": 8549
     },
     {
       "path": "TESTVECTORS/baseline/baseline_missing.json",
@@ -244,8 +244,8 @@
     },
     {
       "path": "TOOLS/kernel_hash.py",
-      "sha256": "702c338eda834e001d3cc6855a85db5a2c382584356d1ba3bb9b1380f130af70",
-      "bytes": 8198
+      "sha256": "ffb799864507fb9a8aec26fc99298c55c7df37ff9d0a50a349dd958ca265bcd2",
+      "bytes": 10916
     },
     {
       "path": "TOOLS/provenance_validate.py",
@@ -279,8 +279,8 @@
     },
     {
       "path": "TOOLS/validate_run.py",
-      "sha256": "47edfea447efbacec1e88727cf9497e8556ae869c8df5f283237100b6e2f3f78",
-      "bytes": 26541
+      "sha256": "13ac5efbfcfc13d948c17ba98710b0019cb40b57aa067a8839f71d93e39e79bd",
+      "bytes": 31286
     },
     {
       "path": "TOOLS/version_bump.py",
@@ -299,8 +299,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "7f036044ded816b724e9e37f252746a751eb580498bca79e6817ecc1a39e8691",
-      "bytes": 16210
+      "sha256": "186d853192b2126a173b31a104f0f045c81a11e036e30c545e0d75b57397472d",
+      "bytes": 17453
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -309,8 +309,8 @@
     },
     {
       "path": "docs/POLICY_LOADING.md",
-      "sha256": "893f2a33782ce4a4ca05eb10deb134856b92aea7def36c95ccdbad24fb413ec1",
-      "bytes": 3371
+      "sha256": "591757d0fb4f53557ae6f8eea805551b8cd9b29703e081217587f13a07f54848",
+      "bytes": 3400
     },
     {
       "path": "docs/RELEASE_HARDENING.md",
@@ -334,8 +334,8 @@
     },
     {
       "path": "examples/minimal_run/expected/gate_report.json",
-      "sha256": "9d45d7ff46c8a7f66ec45693e35ce9d0391df1f1ea43e426407e48ef01e5e331",
-      "bytes": 1523
+      "sha256": "e9cd9b415cd36a00a9b48017f955b36f875ce82d1ae5b8ec65d326937f685e85",
+      "bytes": 1831
     },
     {
       "path": "examples/minimal_run/kernels/kernel.env.json",
@@ -409,8 +409,8 @@
     },
     {
       "path": "tests/test_gate_coverage.py",
-      "sha256": "282197beeb9999f513f343bd2ec19c5f3b81e6e912d3ca6dcc7ff3ce25b05833",
-      "bytes": 8683
+      "sha256": "977ad4ecd2e53a5153c5976ff8fe4153b2ac0f87ecae446bf73d29b652e9765e",
+      "bytes": 15057
     },
     {
       "path": "tests/test_hardening_wave2.py",
@@ -429,8 +429,8 @@
     },
     {
       "path": "tests/test_kernel_hash.py",
-      "sha256": "3380a29e6534fb70e6d17e31ce0ed14f3d91d267547b1fa9ddab315ddb6cb832",
-      "bytes": 10166
+      "sha256": "7aac9558882052122aa775ceca716f3550d605ebf79a846c3a4f718a0acf463e",
+      "bytes": 19776
     },
     {
       "path": "tests/test_release_bundle.py",
@@ -459,8 +459,8 @@
     },
     {
       "path": "tests/test_strict_exit.py",
-      "sha256": "ead4bd0057899837c8d3e7c0d90b9cac1cc74eb2690ee2a871f0d823e358e6f9",
-      "bytes": 8333
+      "sha256": "c1e62fe0cba440b521e7b53b1e44d90a8f410126d66917305a241437b911c84a",
+      "bytes": 9281
     },
     {
       "path": "tests/test_tool_behaviors.py",

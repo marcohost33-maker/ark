@@ -9,8 +9,10 @@ CLI::
     python TOOLS/kernel_hash.py FILE [FILE ...]          # print the hash of each kernel
     python TOOLS/kernel_hash.py --check FILE [FILE ...]  # exit 1 unless every hash is verified
     python TOOLS/kernel_hash.py --write FILE [FILE ...]  # store it in content_hash
+    python TOOLS/kernel_hash.py --set DIR [DIR ...]      # digest of all kernels in a directory
 
-A verified hash shows that the object is the one that was hashed, not who hashed it.
+A verified hash shows that the object is the one that was hashed, not who hashed it. The set digest
+does more only for a caller who got it from outside the run (``validate_run --expect-kernel-set``).
 """
 from __future__ import annotations
 
@@ -29,6 +31,7 @@ import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 
 SCHEME = "jcs-sha256"
 _CLAIM_RE = re.compile(r"jcs-sha256:[0-9a-f]{64}\Z")
+SET_TYPE = "ark.kernel_set.v1"  # domain separation: a set digest is never the hash of a kernel
 MAX_SAFE_INTEGER = 2**53 - 1
 
 VERIFIED = "VERIFIED"
@@ -146,8 +149,49 @@ def content_hash(kernel: Dict[str, Any]) -> str:
     return f"{SCHEME}:{hashlib.sha256(canonical_bytes(subject)).hexdigest()}"
 
 
-def check(kernel: Dict[str, Any]) -> Tuple[str, str]:
+def is_kernel_name(name: str) -> bool:
+    return name.startswith("kernel.") and name.endswith(".json")
+
+
+def is_digest(value: Any) -> bool:
+    """True for a well-formed ``jcs-sha256:<64 lowercase hex>`` string."""
+    return isinstance(value, str) and _CLAIM_RE.match(value) is not None
+
+
+def printable(name: str) -> str:
+    """``name`` as valid Unicode: a file name that is not UTF-8 reaches Python as lone surrogates,
+    which neither a UTF-8 stream nor an I-JSON report can hold."""
+    return name.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def set_digest(hashes: Dict[str, str]) -> str:
+    """Digest of a set of kernels, ``{file name: recomputed content hash}``.
+
+    Covers what no single ``content_hash`` can: which kernels there are and which file is which.
+    """
+    subject = {"type": SET_TYPE, "kernels": hashes}
+    return f"{SCHEME}:{hashlib.sha256(canonical_bytes(subject)).hexdigest()}"
+
+
+def _load(path: str) -> Dict[str, Any]:
+    kernel = ark_json.load_path(path)
+    if not isinstance(kernel, dict):
+        raise CanonicalizationError("a kernel is a JSON object")
+    return kernel
+
+
+def directory_set_digest(kernels_dir: str) -> str:
+    """:func:`set_digest` of the kernel files stored in a directory."""
+    names = sorted(filter(is_kernel_name, os.listdir(kernels_dir)))
+    if not names:
+        raise CanonicalizationError("no kernel.*.json file in this directory")
+    return set_digest({name: content_hash(_load(os.path.join(kernels_dir, name))) for name in names})
+
+
+def check(kernel: Dict[str, Any], recomputed: str | None = None) -> Tuple[str, str]:
     """``(state, reason)`` of the stored ``content_hash``; never raises for a parsed object.
+
+    ``recomputed`` spares the second pass when the caller already has :func:`content_hash`.
 
     ``VERIFIED``; ``MISMATCH`` for a claim in this scheme that is malformed, differs or cannot
     be recomputed; ``UNVERIFIABLE`` for a value of an undefined scheme; ``MISSING``.
@@ -160,7 +204,7 @@ def check(kernel: Dict[str, Any]) -> Tuple[str, str]:
     if not _CLAIM_RE.match(stored):
         return MISMATCH, f"malformed {SCHEME} value"
     try:
-        expected = content_hash(kernel)
+        expected = recomputed or content_hash(kernel)
     except CanonicalizationError as exc:
         return MISMATCH, f"no canonical form: {exc}"
     if stored != expected:
@@ -169,12 +213,19 @@ def check(kernel: Dict[str, Any]) -> Tuple[str, str]:
 
 
 def _write(path: str, kernel: Dict[str, Any]) -> None:
-    """Replace the file in one step: a failed write leaves the old kernel in place."""
+    """Replace the file in one step: a failed write leaves the old kernel in place.
+
+    Through a symbolic link its target is replaced, not the link; the file mode is kept.
+    """
+    path = os.path.realpath(path)
     text = json.dumps(kernel, indent=2, ensure_ascii=False) + "\n"
     tmp = path + ".tmp"
     with open(tmp, "x", encoding="utf-8", newline="\n") as fh:
         try:
             fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())  # the data before the rename, or a crash can leave an empty file
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
         except BaseException:
             fh.close()
             os.remove(tmp)
@@ -189,28 +240,35 @@ def main(argv: List[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="exit 1 unless every content_hash is verified")
     mode.add_argument("--write", action="store_true",
                       help="store the hash in content_hash (rewrites the file with 2-space indentation)")
+    mode.add_argument("--set", action="store_true",
+                      help="print one digest over names and hashes of the kernel files in each DIRECTORY")
     ap.add_argument("files", nargs="+", metavar="FILE")
     args = ap.parse_args(argv)
     rc = 0
     for path in args.files:
+        shown = printable(path)
         try:
-            kernel = ark_json.load_path(path)
-            if not isinstance(kernel, dict):
-                raise CanonicalizationError("a kernel is a JSON object")
+            if args.set:
+                print(f"{directory_set_digest(path)}  {shown}")
+                continue
+            kernel = _load(path)
             if args.check:
                 state, reason = check(kernel)
-                print(f"{state}  {path}  {reason}")
+                print(f"{state}  {shown}  {reason}")
                 if state != VERIFIED:
                     rc = max(rc, 1)
                 continue
             value = content_hash(kernel)
             if args.write and kernel.get("content_hash") != value:
+                if check(kernel, value)[0] == MISMATCH:
+                    # Rewriting is what --write is for, but it also buries the evidence of a change.
+                    print(f"kernel_hash: {shown}: replacing a {SCHEME} value that did not match", file=sys.stderr)
                 _write(path, {"content_hash": value, **{k: v for k, v in kernel.items() if k != "content_hash"}})
         except (OSError, ValueError, RecursionError) as exc:
-            print(f"kernel_hash: {path}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            print(f"kernel_hash: {shown}: {type(exc).__name__}: {exc}", file=sys.stderr)
             rc = 2
             continue
-        print(f"{value}  {path}")
+        print(f"{value}  {shown}")
     return rc
 
 

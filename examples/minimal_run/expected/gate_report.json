@@ -3,6 +3,7 @@
   "gate_results": [
     {
       "gate": "kernel.files",
+      "ignored": [],
       "neg_ids": [],
       "result": "PASS"
     },
@@ -33,9 +34,20 @@
       ]
     },
     {
+      "digest": "jcs-sha256:c8900dbbdba7920d30235afa2c563c38e81ce14e0a7b0715ff794db888ec8168",
+      "gate": "kernel.set",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
       "gate": "plan.root_method",
       "neg_ids": [],
       "result": "PASS"
+    },
+    {
+      "gate": "plan.baseline",
+      "neg_ids": [],
+      "result": "NOT_APPLICABLE"
     },
     {
       "gate": "report.schema",

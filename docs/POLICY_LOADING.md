@@ -38,7 +38,7 @@ All keys are optional. The document is validated **before use** and fails closed
   `NEG.REPORT.SCHEMA_INVALID`) or any `NEG.KERNEL.*` id: such ids must never be
   softened by policy.
 
-The policy cannot demand or drop the content-hash check either: `--require-content-hash` is a
+The policy cannot demand or drop the content-hash check either, nor the expected kernel set: `--require-content-hash` is a
 parameter of the caller, because the producer of a run writes `policy.json`
 (`SPECS/KERNEL_CONTENT_HASH_v1.md`).
 

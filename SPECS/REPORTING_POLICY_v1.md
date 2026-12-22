@@ -30,21 +30,23 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 
 | `gate` | Catalog step |
 |---|---|
-| `kernel.files`, `kernel.structure`, `kernel.content_hash`, `plan.root_method` | 1 validate kernels |
+| `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline` | 1 validate kernels |
 | `report.schema` | 9 self-schema validation |
 | `registry.contracts`, `events`, `metrics`, `contradictions`, `provenance` | 2-6, performed by other tools |
 
 Severity mapping and report generation (7, 8) are the act of writing the report. Each entry has
 `gate`, `result` and `neg_ids` (sorted, unique); `kernel.structure` adds `files`,
-`kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names).
+`kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names), `kernel.files`
+adds `ignored` (entries of `kernels/` that are no kernel files and were not opened), `kernel.set` adds
+`digest` (string or `null`). A file name that is not valid Unicode is written with `\udcXX` escapes.
 
 | `result` | Meaning |
 |---|---|
 | `PASS` | the check ran on at least one object and found nothing |
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
-| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies) |
-| `NOT_EVALUATED` | the check did not run, because its input is missing or it is another tool's step |
+| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected) |
+| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`: the caller expects nothing) or it is another tool's step |
 
 - The union of all `neg_ids` equals the findings of the report, except `NEG.POLICY.UNREADABLE`,
   which is raised before any gate runs.

@@ -52,5 +52,31 @@ of an **undefined** scheme.
 - A verified hash shows that the object is the one the hash was computed from. It does **not** show
   who computed it: whoever changes a kernel can recompute the hash. Authenticity needs the digest
   from outside the run (a pin, a signature, an attestation).
-- The file name is not part of the subject. A model stored as `kernel.env.json` keeps a valid hash.
+- The file name is not part of the subject. A model stored as `kernel.env.json` keeps a valid hash,
+  and an added `kernel.*.json` file has one too.
 - Nothing is said about whether the content is right.
+
+Section 4 closes the first two points for a caller who has the digest from outside the run.
+
+## 4. Kernel set digest
+
+    set digest = "jcs-sha256:" + lowercase hex SHA-256( JCS({
+        "type": "ark.kernel_set.v1",
+        "kernels": { file name: content hash as in section 1, ... } }) )
+
+- **Subject:** every stored file whose name starts with `kernel.` and ends with `.json`, with its
+  exact name. The hash is always the recomputed one, never the stored claim; a kernel with an
+  undefined scheme is therefore covered as well. `type` separates the domains: a set digest is never
+  the `content_hash` of a kernel.
+- **No digest** exists when there is no such file, when one cannot be read or has no canonical form,
+  or when a file name is not valid Unicode.
+- The run gate always reports the digest (`gate_results`, gate `kernel.set`, member `digest`).
+  `TOOLS/kernel_hash.py --set DIR` prints the same value for a kernels directory.
+- With `--expect-kernel-set DIGEST` the run gate compares. Any other set (changed, renamed, swapped,
+  added or removed kernel) or a set without digest is `NEG.KERNEL.SET_MISMATCH`, HARD_FAIL and
+  non-downgradable. An expectation that is not a well-formed digest, also an empty one, is a usage
+  error, never a skipped check. Without an expectation the gate is `NOT_EVALUATED`.
+- The expectation proves as much as the way it reached the caller. Copied from the report or the
+  directory of the same run it proves nothing.
+- `policy.json`, `reports/` and all files the gate names under `ignored` are not covered. A policy
+  cannot soften a `NEG.KERNEL.*` finding, but it can soften others: pass `--policy` to fix it.

@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "TOOLS"))
 vr = importlib.import_module("validate_run")
 sm = importlib.import_module("severity_mapping")
+kh = importlib.import_module("kernel_hash")
 EXAMPLE = ROOT / "examples" / "minimal_run"
 FINDINGS = ("hard_fail", "soft_fail", "warnings", "known_issues")
 
@@ -55,6 +56,26 @@ def _put(name: str, **members):
     return edit
 
 
+def _store(run: Path, name: str, payload) -> None:
+    kernel = {"version": "1.0.0", "payload": payload}
+    text = json.dumps({"content_hash": kh.content_hash(kernel), **kernel})
+    (run / "kernels" / name).write_text(text, encoding="utf-8")
+
+
+BASELINE = {
+    "baseline_id": "BASE_1", "baseline_type": "release", "baseline_scope": "example", "baseline_version": "1.0.0",
+    "metric_snapshot": {"METRIC.x": 1.5}, "selection_policy": "pinned", "created_utc": "2026-12-22T10:10:10Z",
+}
+
+
+def _baseline(plan=None, **members):
+    """Store a valid selected baseline, with ``members`` of its payload (or of the plan) changed."""
+    def edit(run: Path) -> None:
+        _store(run, "kernel.plan.json", {"baseline_id": "BASE_1", **(plan or {})})
+        _store(run, "kernel.baseline.json", {**BASELINE, **members})
+    return edit
+
+
 MODEL = "kernel.model.json"
 # Every NEG ID validate_run can put into a report of its own findings -> an edit that triggers it.
 TRIGGERS = {
@@ -68,6 +89,11 @@ TRIGGERS = {
     "NEG.KERNEL.MISSING_PAYLOAD": _put(MODEL, payload=None),
     "NEG.KERNEL.HASH_MISMATCH": _put(MODEL, extra=1),
     "NEG.KERNEL.HASH_UNVERIFIABLE": _put(MODEL, content_hash="x"),
+    "NEG.KERNEL.SET_MISMATCH": lambda run: shutil.copy(run / "kernels" / MODEL, run / "kernels" / "kernel.y.json"),
+    "NEG.BASELINE.NOT_FOUND": _baseline(plan={"baseline_id": "BASE_UNKNOWN"}),
+    "NEG.BASELINE.INCOMPATIBLE_VERSION": _baseline(plan={"baseline_version": "2.0.0"}),
+    "NEG.BASELINE.INVALID_SCOPE": _baseline(baseline_scope=""),
+    "NEG.BASELINE.INVALID_METRIC_SNAPSHOT": _baseline(metric_snapshot={}),
     "NEG.ROOT.UNKNOWN_METHOD": _put("kernel.plan.json", payload={"root": {"METHOD": "newton"}}),
 }
 
@@ -75,12 +101,16 @@ TRIGGERS = {
 @pytest.mark.parametrize("neg_id", sorted(TRIGGERS))
 def test_every_run_gate_finding_can_fire(tmp_path, neg_id):
     run = _copy(tmp_path)
-    clean = vr.validate_run(str(run), require_content_hash=True)
+    if ".BASELINE." in neg_id:
+        _baseline()(run)  # the accept control has a selected baseline as well
+    pin = kh.directory_set_digest(str(run / "kernels")) if neg_id == "NEG.KERNEL.SET_MISMATCH" else None
+    clean = vr.validate_run(str(run), require_content_hash=True, expect_kernel_set=pin)
     assert clean["status"] == "ACCEPT"
     _assert_consistent(clean)
     TRIGGERS[neg_id](run)
-    report = vr.validate_run(str(run), require_content_hash=True)
-    assert report["status"] == "REJECT" and neg_id in report["hard_fail"]
+    report = vr.validate_run(str(run), require_content_hash=True, expect_kernel_set=pin)
+    key, status = {"HARD_FAIL": ("hard_fail", "REJECT"), "SOFT_FAIL": ("soft_fail", "REVIEW")}[sm.classify_neg_id(neg_id)]
+    assert report["status"] == status and neg_id in report[key]
     _assert_consistent(report)
 
 
@@ -129,6 +159,76 @@ def test_root_method_gate_distinguishes_pinned_default_and_absent(tmp_path):
     assert _results(vr.validate_run(str(run)))["plan.root_method"] == "NOT_APPLICABLE"
     (run / "kernels" / "kernel.plan.json").unlink()
     assert _results(vr.validate_run(str(run)))["plan.root_method"] == "NOT_EVALUATED"
+
+
+def test_baseline_testvector(tmp_path):
+    vector = json.loads((ROOT / "TESTVECTORS" / "baseline" / "baseline_missing.json").read_text(encoding="utf-8"))
+    run = _copy(tmp_path)
+    _store(run, "kernel.plan.json", vector["inputs"]["kernel_plan"])
+    report = vr.validate_run(str(run))
+    assert (report["status"], report["hard_fail"]) == (vector["expected"]["status"], vector["expected"]["neg_ids"])
+
+
+def test_no_implicit_baseline_selection(tmp_path):
+    run = _copy(tmp_path)
+    _store(run, "kernel.baseline.json", {})
+    report = vr.validate_run(str(run))
+    assert (report["status"], _results(report)["plan.baseline"]) == ("ACCEPT", "NOT_APPLICABLE")
+
+
+NOT_FOUND, VERSION = ["NEG.BASELINE.NOT_FOUND"], ["NEG.BASELINE.INCOMPATIBLE_VERSION"]
+SCOPE, SNAPSHOT = ["NEG.BASELINE.INVALID_SCOPE"], ["NEG.BASELINE.INVALID_METRIC_SNAPSHOT"]
+
+
+@pytest.mark.parametrize("pin, change, want", [
+    ({}, {}, []),
+    ({"baseline_version": "1.0.0"}, {}, []),
+    ({"baseline_id": "base_1"}, {}, NOT_FOUND),
+    ({"baseline_id": ""}, {"baseline_id": ""}, NOT_FOUND),
+    ({"baseline_id": None}, {"baseline_id": None}, NOT_FOUND),
+    ({"baseline_id": 1}, {"baseline_id": 1}, NOT_FOUND),
+    ({"baseline_version": None}, {}, VERSION),
+    ({"baseline_version": 1}, {"baseline_version": 1}, VERSION),
+    ({}, {"baseline_version": ""}, VERSION),
+    ({}, {"baseline_scope": None}, SCOPE),
+    ({}, {"metric_snapshot": [1]}, SNAPSHOT),
+    ({}, {"metric_snapshot": {"x": 1}}, SNAPSHOT),
+    ({}, {"metric_snapshot": {"METRIC.x": True}}, SNAPSHOT),
+    ({}, {"metric_snapshot": {"METRIC.x": float("inf")}}, SNAPSHOT),
+    ({}, {"metric_snapshot": {"METRIC.x": 10**400}}, SNAPSHOT),
+    ({}, {"metric_snapshot": {"METRIC.x": 1, "METRIC.y": "1"}}, SNAPSHOT),
+])
+def test_baseline_contract(pin, change, want):
+    plan = {"payload": {"baseline_id": "BASE_1", **pin}}
+    assert vr.check_baseline(plan, {"payload": {**BASELINE, **change}}) == (True, want)
+
+
+@pytest.mark.parametrize("baseline", [None, [], {}, {"payload": None}, {"payload": "BASE_1"}])
+def test_an_unusable_baseline_file_is_not_found(baseline):
+    assert vr.check_baseline({"payload": {"baseline_id": "BASE_1"}}, baseline) == (True, NOT_FOUND)
+
+
+def test_review_is_reachable_and_a_policy_can_waive_a_soft_finding_only(tmp_path):
+    run = _copy(tmp_path)
+    _baseline(baseline_scope="")(run)
+    assert vr.validate_run(str(run))["status"] == "REVIEW"
+    report = vr.validate_run(str(run), policy={"waivers": SCOPE})
+    assert (report["status"], report["known_issues"]) == ("ACCEPT_WITH_NOTES", SCOPE)
+    with pytest.raises(vr.PolicyError):
+        vr.validate_run(str(run), policy={"waivers": NOT_FOUND})
+
+
+@pytest.mark.parametrize("payload, missing", [("null", True), ("{}", False), ("[]", False), ("0", False)])
+def test_a_null_payload_is_a_missing_payload(payload, missing):
+    kernel = json.loads('{"content_hash": "x", "version": "1.0.0", "payload": %s}' % payload)
+    assert vr.check_kernel_payload(kernel) == (["NEG.KERNEL.MISSING_PAYLOAD"] if missing else [])
+
+
+def test_files_the_gate_skips_are_named(tmp_path):
+    run = _copy(tmp_path)
+    (run / "kernels" / "kernel.plan.json.bak").write_text("{", encoding="utf-8")
+    report = vr.validate_run(str(run))
+    assert report["status"] == "ACCEPT" and report["gate_results"][0]["ignored"] == ["kernel.plan.json.bak"]
 
 
 def test_policy_failure_reports_that_no_check_ran(tmp_path):
@@ -199,3 +299,27 @@ def test_tools_import_only_the_listed_modules():
 @pytest.mark.parametrize("line", ["import random", "from secrets import token_hex", "import numpy.random", "x = __import__('uuid')"])
 def test_the_import_check_sees_a_forbidden_import(line):
     assert _imports(line) - STDLIB
+
+
+def _ambient(source: str) -> set:
+    """Reads of clock, entropy or environment that need no forbidden import."""
+    names = {"now", "utcnow", "today", "urandom", "getrandom", "getenv", "environ", "getpid", "hash", "id"}
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Attribute) and node.attr in names - {"hash", "id"}:
+            found.add(node.attr)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ("hash", "id"):
+            found.add(node.func.id)
+    return found
+
+
+def test_the_gate_reads_the_clock_only_for_created_utc():
+    """`hash()` of a string differs per process, a clock or the environment per call."""
+    decision = ("validate_run", "kernel_hash", "ark_json", "ark_semver", "severity_mapping", "contradiction_rules",
+                "provenance_validate")
+    found = {name: _ambient((ROOT / "TOOLS" / f"{name}.py").read_text(encoding="utf-8")) for name in decision}
+    assert found.pop("validate_run") == {"now"}
+    assert not any(found.values()), found
+    source = (ROOT / "TOOLS" / "validate_run.py").read_text(encoding="utf-8")
+    assert source.count("datetime.now(") == 1 and source.count("utc_now()") == 3  # def, two reports
+    assert _ambient("import os\nos.urandom(1); hash('a'); os.environ['X']") == {"urandom", "hash", "environ"}

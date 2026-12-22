@@ -4,7 +4,7 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.3.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 653 passed, 1 skipped (verifiziert lokal 2026-12-22, Linux, Python 3.13.18 venv; der Skip gilt nur als root: 0444-Datei bleibt schreibbar; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.3.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 711 passed, 1 skipped (verifiziert lokal 2026-12-22, Linux, Python 3.13.18 venv; der Skip gilt nur als root: 0444-Datei bleibt schreibbar; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
 - `SCHEMAS/` — 4 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector).
@@ -34,6 +34,8 @@ python TOOLS/validate_run.py --help
 # Kernel-Hash setzen, dann ein Run-Gate, das geänderte oder nicht prüfbare Kernel ablehnt:
 python TOOLS/kernel_hash.py --write RUN/kernels/kernel.*.json
 python TOOLS/validate_run.py --run RUN --strict-exit --require-content-hash
+# Empfänger, der die erwarteten Kernel aus sicherer Quelle kennt (Ausgabe von: kernel_hash.py --set RUN/kernels):
+python TOOLS/validate_run.py --run RUN --strict-exit --expect-kernel-set jcs-sha256:...
 # Release-Bundle bauen (nur wenn es dem gepinnten Digest entspricht) und als Konsument prüfen:
 python TOOLS/release_bundle.py --out dist
 python TOOLS/release_bundle.py --verify "dist/ARK-Core_v$(cat VERSION)_freeze.tar" --extract ./unpacked
