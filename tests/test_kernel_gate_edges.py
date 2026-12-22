@@ -303,7 +303,7 @@ def test_policy_case_variant_is_not_loaded_on_case_insensitive_fs(tmp_path, monk
         return real_isfile(path)
 
     monkeypatch.setattr(validate_run.os.path, "isfile", isfile)
-    assert validate_run._resolve_policy(str(run), None) == {}
+    assert validate_run._resolve_policy(str(run), None) == ({}, "none")
 
 
 def test_policy_exact_name_is_still_loaded(tmp_path):

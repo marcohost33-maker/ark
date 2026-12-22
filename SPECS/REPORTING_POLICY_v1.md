@@ -14,7 +14,16 @@ CLI exit codes (validate_run):
   or its path on stdout cannot be written, or the validator fails internally (no report); 2 on a command-line
   usage error.
 - Whenever no report is written, an older report at the output path is removed where the
-  file system allows it, so a stale verdict is never left behind silently.
+  file system allows it, so a stale verdict is never left behind silently. Only a regular file
+  outside the run directory is removed, never a device or the target of a link.
+- **The run directory is untrusted.** Its producer may have planted anything in it. An output path
+  inside it (the default) is therefore replaced in one step: a link, hard link or named pipe under
+  the name of the report is not followed or opened. If the way to the report passes a link that is
+  stored in the run, no report is written (tool error). Whether a path is inside is decided by the
+  identity of the directories, not by their spelling. The directory of the report must be writable
+  there; a single mounted file belongs outside. A path outside the run is the caller's choice and is
+  written as it is (`/dev/stdout`, a link, a mounted file). A producer who still writes while the gate
+  runs is out of scope.
 - Opt-in `--strict-exit` (issue #37): the exit code carries the verdict.
   - 0 = ACCEPT or ACCEPT_WITH_NOTES
   - 1 = REJECT
@@ -31,12 +40,16 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 
 | `gate` | Catalog step |
 |---|---|
+| `policy` | 7, the policy that severity mapping applied |
 | `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline` | 1 validate kernels |
 | `report.schema` | 9 self-schema validation |
 | `registry.contracts`, `events`, `metrics`, `contradictions`, `provenance` | 2-6, performed by other tools |
 
-Severity mapping and report generation (7, 8) are the act of writing the report. Each entry has
-`gate`, `result` and `neg_ids` (sorted, unique); `kernel.structure` adds `files`,
+Report generation (8) is the act of writing the report. Each entry has
+`gate`, `result` and `neg_ids` (sorted, unique); `policy` adds `source` (`caller`: `--policy` or the
+API argument; `run`: `policy.json` in the run directory, written by its producer; `none`) and `digest`
+(`jcs-sha256` over the whole policy document as in `SPECS/KERNEL_CONTENT_HASH_v1.md`, or `null`), so a
+reader can tell whose waivers led to `ACCEPT_WITH_NOTES`; `kernel.structure` adds `files`,
 `kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names), `kernel.files`
 adds `ignored` (entries of `kernels/` that are no kernel files and were not opened), `kernel.set` adds
 `digest` (string or `null`). In file names and `run_id`, code points that
@@ -47,11 +60,10 @@ I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) ar
 | `PASS` | the check ran on at least one object and found nothing |
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
-| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected) |
+| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no policy) |
 | `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`: the caller expects nothing) or it is another tool's step |
 
-- The union of all `neg_ids` equals the findings of the report, except `NEG.POLICY.UNREADABLE`,
-  which is raised before any gate runs.
+- The union of all `neg_ids` equals the findings of the report.
 - `ACCEPT` says nothing about a gate that is not `PASS`. A consumer that relies on a step requires
   `PASS` for that gate, and treats an absent gate like `NOT_EVALUATED`.
 - `gate_results` states coverage; the status is still derived from the findings alone.

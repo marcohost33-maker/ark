@@ -20,7 +20,12 @@ Refused, whatever the schema says:
   (RFC 7493 section 2.3) — parsers disagree on which value wins;
 - `NaN`, `Infinity`, `-Infinity` — not JSON (RFC 8259 section 6);
 - surrogate and noncharacter code points in member names or string values, escaped or
-  not (RFC 7493 section 2.1); an escaped surrogate *pair* is one valid code point.
+  not (RFC 7493 section 2.1); an escaped surrogate *pair* is one valid code point;
+- nesting of arrays and objects deeper than 512 levels, and integer literals of more than 640 digits
+  (RFC 8259 section 9 lets a parser set such limits). They are part of the grammar because the
+  interpreter's own limits are not the same everywhere: 20,000 levels were readable with Python 3.14
+  and unreadable with 3.12, a small C stack crashed 3.12 and 3.13, and `PYTHONINTMAXSTRDIGITS` moved
+  the digit limit from outside.
 
 Not enforced (RFC 7493 SHOULD): numbers beyond IEEE 754 double precision.
 

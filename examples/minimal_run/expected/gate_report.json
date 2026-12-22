@@ -2,6 +2,13 @@
   "created_utc": "__NORMALIZED__",
   "gate_results": [
     {
+      "digest": null,
+      "gate": "policy",
+      "neg_ids": [],
+      "result": "NOT_APPLICABLE",
+      "source": "none"
+    },
+    {
       "gate": "kernel.files",
       "ignored": [],
       "neg_ids": [],

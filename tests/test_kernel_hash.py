@@ -416,3 +416,30 @@ def test_committed_example_hashes_are_real():
     assert len(files) == 5
     for path in files:
         assert kh.check(json.loads(path.read_text(encoding="utf-8")))[0] == kh.VERIFIED, path.name
+
+
+def _reference(value) -> str:
+    """The encoding written down recursively, as a check on the iterative one."""
+    if isinstance(value, dict):
+        names = sorted(value, key=lambda name: name.encode("utf-16-be"))
+        return "{" + ",".join(json.dumps(n, ensure_ascii=False) + ":" + _reference(value[n]) for n in names) + "}"
+    if isinstance(value, list):
+        return "[" + ",".join(map(_reference, value)) + "]"
+    return kh._scalar(value)
+
+
+def test_iterative_encoding_equals_the_recursive_definition():
+    values = [None, True, 0, -1.5, "", "\u20ac\"", [], {}]
+    for _ in range(3):  # every shape: empty, scalar and container members first, between and last
+        values += [[a, b, c] for a in values[:9] for b in values[-3:] for c in values[:9:4]]
+        values += [{"b": a, "a": b, "\U0001f600": a, "\ufb33": b} for a in values[:9] for b in values[-3:]]
+    assert len(values) == 299
+    for value in values:
+        assert kh.canonical_bytes(value).decode("utf-8") == _reference(value)
+
+
+def test_the_deepest_readable_kernel_can_be_hashed_and_stored(tmp_path):
+    depth = kh.ark_json.MAX_DEPTH - 1  # the kernel object itself is one level
+    path = tmp_path / "kernel.x.json"
+    path.write_text('{"version":"1.0.0","payload":' + "[" * depth + "]" * depth + "}", encoding="utf-8")
+    assert kh.main(["--write", str(path)]) == 0 and kh.main(["--check", str(path)]) == 0

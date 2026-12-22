@@ -28,12 +28,16 @@ def _results(report: dict) -> dict:
     return {g["gate"]: g["result"] for g in report["gate_results"]}
 
 
+def _gate(report: dict, name: str) -> dict:
+    return next(g for g in report["gate_results"] if g["gate"] == name)
+
+
 def _assert_consistent(report: dict) -> None:
     gates = report["gate_results"]
     assert [g["gate"] for g in gates] == [*vr.RUN_GATES, *vr.FOREIGN_GATES]
     for gate in gates:
         assert (gate["result"] == "FAIL") == bool(gate["neg_ids"]), gate
-    found = {neg for key in FINDINGS for neg in report[key]} - {vr.POLICY_UNREADABLE}
+    found = {neg for key in FINDINGS for neg in report[key]}
     assert found == {neg for g in gates for neg in g["neg_ids"]}
 
 
@@ -149,6 +153,7 @@ def test_nothing_looked_at_is_not_a_pass(tmp_path):
     _assert_consistent(report)
     results = _results(report)
     assert results.pop("kernel.files") == "FAIL" and results.pop("report.schema") == "PASS"
+    assert results.pop("policy") == "NOT_APPLICABLE"  # looked for, and there is none
     assert set(results.values()) == {"NOT_EVALUATED"}
 
 
@@ -231,7 +236,7 @@ def test_files_the_gate_skips_are_named(tmp_path):
     run = _copy(tmp_path)
     (run / "kernels" / "kernel.plan.json.bak").write_text("{", encoding="utf-8")
     report = vr.validate_run(str(run))
-    assert report["status"] == "ACCEPT" and report["gate_results"][0]["ignored"] == ["kernel.plan.json.bak"]
+    assert report["status"] == "ACCEPT" and _gate(report, "kernel.files")["ignored"] == ["kernel.plan.json.bak"]
 
 
 def test_policy_failure_reports_that_no_check_ran(tmp_path):
@@ -247,6 +252,50 @@ def test_report_schema_failure_is_a_failed_gate():
     for report in (vr.validate_run(""), vr.policy_unreadable_report("")):
         assert report["status"] == "REJECT" and _results(report)["report.schema"] == "FAIL"
         _assert_consistent(report)
+
+
+# ----------------------------------- policy ----------------------------------- #
+def test_the_report_names_the_policy_that_was_applied(tmp_path):
+    """Waivers of the producer and waivers of the caller look the same in `known_issues`."""
+    run = _copy(tmp_path)
+    want = {"gate": "policy", "result": "NOT_APPLICABLE", "neg_ids": [], "source": "none", "digest": None}
+    assert _gate(vr.validate_run(str(run)), "policy") == want
+    policy = {"waivers": ["NEG.BASELINE.INVALID_SCOPE"]}
+    (run / "policy.json").write_text(json.dumps(policy, indent=4), encoding="utf-8")
+    want = {**want, "result": "PASS", "source": "run", "digest": kh.digest(policy)}
+    assert _gate(vr.validate_run(str(run)), "policy") == want
+    want = {**want, "source": "caller", "digest": kh.digest({})}
+    assert _gate(vr.validate_run(str(run), policy={}), "policy") == want
+    odd = {"waivers": ["\ud800"]}  # no JSON file can hold it, a dict can
+    assert _gate(vr.validate_run(str(run), policy=odd), "policy")["digest"] is None
+
+
+@pytest.mark.parametrize("flags, source", [([], "run"), (["--policy", "missing.json"], "caller")])
+def test_an_unusable_policy_is_a_failed_gate(tmp_path, flags, source):
+    run = _copy(tmp_path)
+    (run / "policy.json").write_text("{", encoding="utf-8")
+    out = tmp_path / "r.json"
+    assert vr.main(["--run", str(run), "--out", str(out), "--strict-exit", *flags]) == 2
+    report = json.loads(out.read_text(encoding="utf-8"))
+    _assert_consistent(report)
+    assert _gate(report, "policy") == {
+        "gate": "policy", "result": "FAIL", "neg_ids": [vr.POLICY_UNREADABLE], "source": source, "digest": None}
+
+
+def test_a_stored_policy_that_is_no_file_is_not_an_absent_policy(tmp_path):
+    run = _copy(tmp_path)
+    (run / "policy.json").mkdir()
+    with pytest.raises(vr.PolicyError, match="not a regular file"):
+        vr.validate_run(str(run))
+
+
+def test_reports_share_no_state(tmp_path):
+    first = vr.policy_unreadable_report(str(tmp_path))
+    for gate in first["gate_results"]:
+        for value in gate.values():
+            if isinstance(value, list):
+                value.append("changed by the caller")
+    assert "changed by the caller" not in json.dumps(vr.policy_unreadable_report(str(tmp_path)))
 
 
 # ------------------------------- date-time form ------------------------------ #

@@ -9,8 +9,10 @@ Hardening introduced by issue #18. Scope: policy ingestion + JSON-Schema
 path. Policy is resolved deterministically:
 
 1. `--policy PATH` (CLI) or the `policy=` argument to `validate_run(...)`, else
-2. `<run_dir>/policy.json` if it exists, else
+2. `<run_dir>/policy.json` if an entry of that name is stored (one that is not a regular file is an error), else
 3. the empty policy `{}` (default behavior preserved).
+
+The report says which of the three applied, with a digest of the policy (`gate_results`, gate `policy`).
 
 ### Policy document shape
 

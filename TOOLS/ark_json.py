@@ -19,9 +19,15 @@ document, so an audit verdict would depend on who parsed the input.
   not (RFC 7493 section 2.1). Python decodes a lone ``\\ud800`` into a string that cannot
   be encoded as UTF-8 again.
 
+Two limits, because the interpreter's own differ between Python versions, platforms and
+environments, so the same document would be readable for one consumer and not for another:
+
+* ``MAX_DEPTH``: CPython 3.12 and 3.13 stop near 10,000 levels and crash before that on a
+  small C stack; 3.14 stops where the stack ends (2,242 levels at 512 KiB, 40,055 at 8 MiB).
+* ``MAX_INT_DIGITS``: the default is 4,300, but ``PYTHONINTMAXSTRDIGITS`` changes it. No
+  setting can go below 640.
+
 Out of scope here (RFC 7493 SHOULD, not MUST): numbers beyond IEEE 754 double precision.
-Callers that need a bound check it themselves (``validate_run`` maps the int-digit limit
-to ``NEG.KERNEL.UNREADABLE``).
 
 Every refusal is a ``ValueError`` (``StrictJSONError``), so callers that already treat
 ``json.JSONDecodeError`` as unreadable input need no new branch.
@@ -29,7 +35,19 @@ Every refusal is a ``ValueError`` (``StrictJSONError``), so callers that already
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, List, Tuple
+
+
+MAX_DEPTH = 512
+MAX_INT_DIGITS = 640
+
+# Surrogates, U+FDD0..U+FDEF and the last two code points of each of the 17 planes.
+_FORBIDDEN_RE = re.compile(
+    "[\ud800-\udfff\ufdd0-\ufdef" + "".join(chr(p << 16 | 0xFFFE) + chr(p << 16 | 0xFFFF) for p in range(17)) + "]")
+# Everything but brackets: a string (also an unterminated one, so that the scan never starts over)
+# or a run of other characters.
+_NO_BRACKET_RE = re.compile(r'"[^"\\]*+(?:\\.[^"\\]*+)*+"?|[^"\[\]{}]++', re.DOTALL)
 
 
 class StrictJSONError(ValueError):
@@ -37,13 +55,11 @@ class StrictJSONError(ValueError):
 
 
 def forbidden_code_point(text: str) -> str | None:
-    for ch in text:
-        cp = ord(ch)
-        if 0xD800 <= cp <= 0xDFFF:
-            return f"surrogate U+{cp:04X}"
-        if 0xFDD0 <= cp <= 0xFDEF or (cp & 0xFFFE) == 0xFFFE:
-            return f"noncharacter U+{cp:04X}"
-    return None
+    found = _FORBIDDEN_RE.search(text)
+    if found is None:
+        return None
+    cp = ord(found.group())
+    return f"{'surrogate' if 0xD800 <= cp <= 0xDFFF else 'noncharacter'} U+{cp:04X}"
 
 
 def _check_string(text: str, where: str) -> None:
@@ -68,6 +84,26 @@ def _constant(name: str) -> Any:
     raise StrictJSONError(f"non-finite number {name} is not JSON")
 
 
+def _integer(text: str) -> int:
+    if len(text) - text.startswith("-") > MAX_INT_DIGITS:
+        raise StrictJSONError(f"an integer has more than {MAX_INT_DIGITS} digits")
+    return int(text)
+
+
+def _check_depth(text: str) -> None:
+    """Refuse deep nesting before the recursive parser sees it."""
+    if text.count("[") + text.count("{") <= MAX_DEPTH:
+        return
+    depth = 0
+    for bracket in _NO_BRACKET_RE.sub("", text):
+        if bracket in "[{":
+            depth += 1
+            if depth > MAX_DEPTH:
+                raise StrictJSONError(f"nesting deeper than {MAX_DEPTH} levels")
+        else:
+            depth -= 1
+
+
 def _check_array_strings(value: Any) -> None:
     """Strings directly inside arrays (object values are checked in ``_object``)."""
     stack = [value]
@@ -85,7 +121,8 @@ def _check_array_strings(value: Any) -> None:
 
 def loads(text: str) -> Any:
     """Parse ``text`` as I-JSON. Raises ``ValueError`` (incl. ``StrictJSONError``)."""
-    value = json.loads(text, object_pairs_hook=_object, parse_constant=_constant)
+    _check_depth(text)
+    value = json.loads(text, object_pairs_hook=_object, parse_constant=_constant, parse_int=_integer)
     if isinstance(value, str):
         _check_string(value, "the top-level string")
     _check_array_strings(value)
