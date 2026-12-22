@@ -380,10 +380,12 @@ def test_api_entries_reject_a_missing_pin(pin):
 # ------------------------------- checked_normalize with the real adapter ------------------------------- #
 def test_checked_normalize_composes_with_the_public_adapter():
     bundle, policy, pin = json.loads(V1_1), json.loads(POLICY_V1_1), json.loads(PIN)
+    checked, refusal = {}, None
     try:
         checked = checked_normalize(bundle, pin, policy, modern.normalize, r1.digest(policy))
     except r1.TrustedPinError as exc:
-        pytest.fail(f"the verified pin did not reach the adapter: {exc}")
+        refusal = str(exc)
+    assert refusal is None, "the verified pin did not reach the adapter"
     assert checked["status"] == "AUDIT_CONTRACT_CHECKS_PASSED"
     assert checked["normalized_output_digest"] == modern.normalize(bundle, policy, pin)["output_digest"]
 
