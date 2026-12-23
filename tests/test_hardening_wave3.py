@@ -231,7 +231,7 @@ def test_cli_write_failure_removes_stale_report(tmp_path, monkeypatch, capsys, f
         real_open = open
 
         def fake_open(file, mode="r", *args, **kwargs):
-            if "w" in mode and os.path.normcase(os.path.abspath(os.fspath(file))) == target:
+            if mode in ("w", "x") and os.path.normcase(os.path.abspath(os.fspath(file))).startswith(os.path.dirname(target)):
                 raise PermissionError(13, "Permission denied", os.fspath(file))
             return real_open(file, mode, *args, **kwargs)
 
@@ -251,9 +251,9 @@ def test_cli_write_failure_removes_stale_report(tmp_path, monkeypatch, capsys, f
 
 
 def test_cli_readonly_stale_report_real_filesystem(tmp_path, capsys):
-    # Real permissions, no monkeypatch. POSIX (non-root): the directory is writable, so
-    # the read-only old ACCEPT is removed. Windows: a read-only file cannot be deleted
-    # either -- it may stay (docs/API.md "where possible"), but the exit code stays 1.
+    # Real permissions, no monkeypatch. POSIX (non-root): the directory is writable, so the
+    # new REJECT replaces the read-only old ACCEPT. Windows: a read-only file can neither be
+    # replaced nor deleted -- it may stay (docs/API.md "where possible"), but the exit code stays 1.
     import stat
 
     if sys.platform != "win32" and hasattr(os, "geteuid") and os.geteuid() == 0:
@@ -265,9 +265,10 @@ def test_cli_readonly_stale_report_real_filesystem(tmp_path, capsys):
     os.chmod(report_path, stat.S_IRUSR)
     try:
         assert _main(["--run", str(run)]) == 1
-        assert "cannot write report" in capsys.readouterr().err
-        if sys.platform != "win32":
-            assert not report_path.exists(), "stale ACCEPT survived on POSIX"
+        if sys.platform == "win32":
+            assert "cannot write report" in capsys.readouterr().err
+        else:
+            assert json.loads(report_path.read_text(encoding="utf-8"))["status"] == "REJECT"
     finally:
         if report_path.exists():
             os.chmod(report_path, stat.S_IRUSR | stat.S_IWUSR)

@@ -13,7 +13,7 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 ### Added
 - `SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md` and `TESTVECTORS/research_contract/`: contract and vectors for the
   Research Contract normalizer. Both are part of the freeze manifest, so the bundle pin of 1.3.0 changes from
-  `53c39d7f...` to a new digest. No ARK-Core verdict changes.
+  `bc5b39fa...` to a new digest. No ARK-Core verdict changes.
 - `integration/research_contract_v1/` (candidate, not in the freeze or the bundle): normalizers for v1.0 and v1.1
   evidence. Every entry point overwrites `--out` with a REJECT before it reads an input, refuses an `--out` that is
   one of its inputs, reads JSON only through `TOOLS/ark_json`, and accepts v1.1 evidence only with a pin.
@@ -22,7 +22,7 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled
 `gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; exit codes changed
-only for output that cannot be written and for an empty `--policy` (see Fixed).
+only for output that cannot be written, a linked report directory and an unusable `--policy` or `policy.json`.
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.
@@ -30,6 +30,11 @@ only for output that cannot be written and for an empty `--policy` (see Fixed).
 - `format: date-time`: ISO 8601 forms outside RFC 3339 (see Fixed).
 - `validate_run --policy ""` (an unset CI variable) is `NEG.POLICY.UNREADABLE`. Before, the option was dropped and
   the `policy.json` of the run applied, whose waivers the caller wanted to exclude.
+- All tools, JSON input: nesting deeper than 512 levels and integers of more than 640 digits are refused (see Fixed).
+- `validate_run`: a stored `policy.json` that is not a regular file (directory, dangling link, named pipe) is
+  `NEG.POLICY.UNREADABLE`. Before, it was treated as absent, and with it any severity it raises.
+- `validate_run`: a link stored in the run on the way to the report is a tool error (see Security). So is a report path
+  in the run that can only be written in place (single mounted file, directory without write permission).
 - `validate_run`: `"payload": null` is `NEG.KERNEL.MISSING_PAYLOAD`. `{}` and `[]` keep passing.
 - `validate_run`: a plan with `payload.baseline_id` needs a matching, usable `kernel.baseline.json`. Before, the
   member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT.
@@ -54,7 +59,26 @@ only for output that cannot be written and for an empty `--policy` (see Fixed).
   tool are listed in `SPECS/NEG_SEVERITY_MAPPING_v1.md`; `TOOLS/` may import only listed modules, so the rule
   "no random, no ML" of `AGENTS.md` is a gate instead of a convention.
 
+- `gate_results` starts with the gate `policy`: whose policy was applied (`caller`, `run`, `none`) and its digest.
+  Waivers written by the producer of a run looked the same as waivers of the caller.
+
+### Changed
+- `kernel_hash`: long arrays of numbers take less than half the memory and less time (measured: integers about half,
+  fractions about three quarters); an array of 400,000 empty arrays takes about 1.5 times as long.
+
+### Security
+- `validate_run` wrote its report through links that the producer of a run had planted at
+  `reports/gate_report.json` or `reports/`, and so could overwrite any file the caller may write (CWE-59).
+- `validate_run --out PATH`: after a failed write, `PATH` was deleted even if it was a device; `--out /dev/full` as
+  root removed `/dev/full`. Only a regular file is removed now.
+- `validate_run`, `kernel_hash --set`: a named pipe as `kernel.*.json` or as the report, or a link to `/proc/kmsg`, made
+  the tool wait forever. A FILE argument of `kernel_hash` is the caller's choice and may still be a pipe.
+
 ### Fixed
+- The verdict on deeply nested JSON depended on the interpreter: 20,000 levels were `ACCEPT` with Python 3.14 and
+  `REJECT` with 3.12 and 3.13, which also crashed (SIGSEGV, no report) on a 512 KiB stack. With
+  `PYTHONINTMAXSTRDIGITS=0` an integer of 5,000 digits passed that is refused by default. Both limits are now fixed
+  in `ark_json`.
 - `validate_run`: `content_hash` was only checked for presence. A run with a changed payload, under the old
   hash or under `"x"`, was accepted with exit 0, and none of the five hashes in `examples/minimal_run`
   matched its file. The example now carries verified hashes.

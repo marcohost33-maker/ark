@@ -61,7 +61,7 @@ FAIL = "FAIL"
 NOT_VERIFIED = "NOT_VERIFIED"
 NOT_APPLICABLE = "NOT_APPLICABLE"
 NOT_EVALUATED = "NOT_EVALUATED"
-RUN_GATES = ("kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
+RUN_GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
              "plan.baseline", "report.schema")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
 FOREIGN_GATES = ("registry.contracts", "events", "metrics", "contradictions", "provenance")
@@ -181,14 +181,16 @@ def load_policy(path):
     except FileNotFoundError:
         raise PolicyError(f"policy file not found: {path}")
     except (OSError, ValueError, RecursionError) as exc:
-        # ValueError: JSONDecodeError, UnicodeDecodeError, int-digit limit;
-        # RecursionError: nesting deeper than the recursion limit.
+        # ValueError: JSONDecodeError, UnicodeDecodeError, StrictJSONError (also its limits);
+        # RecursionError: the caller's own stack is nearly used up.
         raise PolicyError(f"policy file unreadable ({path}): {type(exc).__name__}: {exc}")
     return validate_policy_shape(doc)
 
 
 def _resolve_policy(run_dir, policy):
-    """Return an effective, validated policy dict.
+    """Return ``(policy, source)``: an effective, validated policy dict and who supplied it.
+
+    ``source`` is ``caller``, ``run`` (the producer's ``policy.json``) or ``none``.
 
     ``policy is None`` -> load ``<run_dir>/policy.json`` if it is stored with
     exactly that name, else {}. An explicit dict is validated defensively.
@@ -205,10 +207,14 @@ def _resolve_policy(run_dir, policy):
         except OSError as exc:
             # Cannot tell whether a policy (with waivers) exists: fail closed.
             raise PolicyError(f"run dir not listable ({run_dir}): {exc}")
-        if DEFAULT_POLICY_FILENAME in stored and os.path.isfile(default_path):
-            return load_policy(default_path)
-        return {}
-    return validate_policy_shape(policy)
+        if DEFAULT_POLICY_FILENAME not in stored:
+            return {}, "none"
+        try:
+            kernel_hash.require_regular_file(default_path)
+        except OSError as exc:  # a directory, dangling link or pipe: a policy nobody can read, not an absent one
+            raise PolicyError(f"policy unreadable: {exc}")
+        return load_policy(default_path), "run"
+    return validate_policy_shape(policy), "caller"
 
 
 def validate_json_against_schema(instance, schema_path):
@@ -388,13 +394,15 @@ def _gate(name, result, neg_ids=(), **details):
     return {"gate": name, "result": result, "neg_ids": sorted(set(neg_ids)), **details}
 
 
-# What each gate reports besides result and neg_ids, as it stands before the gate ran.
-_GATE_MEMBERS = {
-    "kernel.files": {"ignored": []},
-    "kernel.structure": {"files": []},
-    "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
-    "kernel.set": {"digest": None},
-}
+def _gate_members(name):
+    """What a gate reports besides result and neg_ids, as it stands before it ran (new objects per call)."""
+    return {
+        "policy": {"source": "none", "digest": None},
+        "kernel.files": {"ignored": []},
+        "kernel.structure": {"files": []},
+        "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
+        "kernel.set": {"digest": None},
+    }.get(name, {})
 
 
 def _foreign_gates():
@@ -434,7 +442,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
-    policy = _resolve_policy(run_dir, policy)
+    policy, policy_source = _resolve_policy(run_dir, policy)
     known_issue_ids = policy.get("known_issues", [])
     waived_issue_ids = policy.get("waivers", [])
     hard_fail = []
@@ -465,6 +473,13 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         else:  # KNOWN_ISSUE / WAIVED_ISSUE
             known_issues.append(neg_id)
 
+    try:
+        policy_digest = None if policy_source == "none" else kernel_hash.digest(policy)
+    except kernel_hash.CanonicalizationError:  # only a dict from an API caller can hold such a string
+        policy_digest = None
+    gate_results.append(_gate(
+        "policy", NOT_APPLICABLE if policy_source == "none" else PASS, source=policy_source, digest=policy_digest))
+
     kernels_dir = os.path.join(run_dir, "kernels")
     try:
         names = list_kernel_dir(run_dir)
@@ -488,13 +503,15 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     plan = baseline = None
     for fn in names:
         if _is_kernel_name(fn):
+            path = os.path.join(kernels_dir, fn)
             try:
-                obj = read_json(os.path.join(kernels_dir, fn))
+                kernel_hash.require_regular_file(path)
+                obj = read_json(path)
             except (OSError, ValueError, RecursionError):
                 # Fail closed with a report instead of crashing without one.
-                # ValueError covers JSONDecodeError, UnicodeDecodeError and the
-                # int-digit limit (int_max_str_digits); RecursionError covers
-                # nesting deeper than the interpreter's recursion limit.
+                # ValueError covers JSONDecodeError, UnicodeDecodeError and
+                # StrictJSONError with its limits on nesting and integer digits;
+                # RecursionError a caller whose own stack is nearly used up.
                 obj = None
             found = check_kernel_payload(obj)
             structure_negs += found
@@ -563,7 +580,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     return report
 
 
-def policy_unreadable_report(run_dir):
+def policy_unreadable_report(run_dir, source="run"):
     """REJECT report for a run whose policy cannot be established (issue #33).
 
     ``validate_run`` raises ``PolicyError`` when the policy is missing, unreadable
@@ -571,7 +588,7 @@ def policy_unreadable_report(run_dir):
     ``policy.json`` with waivers cannot be decided). The API keeps raising; the
     CLI turns it into this report so a caller always gets a verdict on disk and
     a previous report at the same path is replaced when that write succeeds
-    (see ``main`` for the write-failure case).
+    (see ``main`` for the write-failure case). ``source``: whose policy it was, ``run`` or ``caller``.
     """
     report = {
         "run_id": _run_id(run_dir),
@@ -582,10 +599,12 @@ def policy_unreadable_report(run_dir):
         "warnings": [],
         "known_issues": [],
         "metrics": [],
-        # The policy is not a catalog step; no check ran, and the report says so.
-        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED, **_GATE_MEMBERS.get(name, {}))
+        # No check of the run itself was done, and the report says so.
+        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED, **_gate_members(name))
                          for name in RUN_GATES] + _foreign_gates(),
     }
+    report["gate_results"][RUN_GATES.index("policy")] = _gate(
+        "policy", FAIL, [POLICY_UNREADABLE], source=source, digest=None)
     try:
         report_schema_validator().validate(report)
     except ValidationError:
@@ -606,10 +625,110 @@ def strict_exit_code(status):
     return _STRICT_EXIT_BY_STATUS.get(status, EXIT_REJECT)
 
 
-def _discard_stale_report(out):
-    """Remove a report left at ``out`` by an earlier run, where the FS allows it."""
+def _is_link(path):
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
+def _inside_run(run_dir, directory):
+    """True if ``directory`` (free of links) is the run directory or lies in it, i.e. in a tree its producer wrote.
+
+    Compared by file identity: one directory has several spellings (case, 8.3 names, ``/tmp`` and
+    ``/private/tmp``, a caller's link).
+    """
+    while True:
+        try:
+            if os.path.samefile(directory, run_dir or "."):
+                return True
+        except OSError:
+            pass  # not created yet
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return False
+        directory = parent
+
+
+def _report_directory(run_dir, out):
+    """``(directory, inside)``: the real directory of ``out`` and whether it belongs to the run.
+
+    Walks the path like the operating system does, link by link. Raises ``OSError`` for a link that
+    is stored in the run: its producer would decide where the caller writes (CWE-59).
+    """
+    def split(path):
+        drive, root, tail = os.path.splitroot(path)
+        return drive + root, tail.replace(os.altsep or os.sep, os.sep).split(os.sep)[::-1]
+
+    directory, pending = split(os.path.join(os.getcwd(), os.path.dirname(out)))
+    links = 0
+    while pending:
+        name = pending.pop()
+        if name in ("", os.curdir):
+            continue
+        if name == os.pardir:
+            directory = os.path.dirname(directory)
+            continue
+        entry = os.path.join(directory, name)
+        if not _is_link(entry):
+            directory = entry
+            continue
+        if _inside_run(run_dir, directory):
+            raise OSError(f"the run directory redirects the report through a link: {entry}")
+        links += 1
+        if links > 40:
+            raise OSError(f"too many links: {out}")
+        anchor, names = split(os.readlink(entry))
+        directory = os.path.join(directory, anchor)
+        pending += names
+    return directory, _inside_run(run_dir, directory)
+
+
+def _create_beside(path):
+    """Open a new file next to ``path``. Mode ``x`` follows no link and leaves the permissions to the umask."""
+    for i in range(100):
+        name = f"{path}.{i}.tmp"
+        try:
+            return name, open(name, "x", encoding="utf-8")
+        except FileExistsError:  # a run at the same time, or left over from a killed one
+            pass
+    raise OSError(f"too many temporary files beside {path}")
+
+
+def _write_report(report, run_dir, out):
+    """Write the report; raises on failure.
+
+    The producer of the run chose what lies in the run directory. There the report replaces the
+    directory entry in one step, so a link, hard link or named pipe planted under its name is neither
+    followed nor opened. Any other path is the caller's choice (``/dev/stdout``, a mounted file) and
+    is written as it is.
+    """
+    directory, inside = _report_directory(run_dir, out)
+    if not inside:
+        if os.path.dirname(out):  # "--out report.json" has no directory part
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8") as f:
+            json.dump(report, f, indent=2, sort_keys=True)
+        return
+    os.makedirs(directory, exist_ok=True)
+    target = os.path.join(directory, os.path.basename(out))
+    fresh, f = _create_beside(target)
     try:
-        os.remove(out)
+        with f:
+            json.dump(report, f, indent=2, sort_keys=True)
+        os.replace(fresh, target)
+    except BaseException:
+        os.remove(fresh)
+        raise
+
+
+def _discard_stale_report(run_dir, out):
+    """Remove a report left at ``out`` by an earlier run, where the FS allows it.
+
+    Only a regular file can be one; a device or a link outside the run is not ours to delete.
+    """
+    try:
+        directory, inside = _report_directory(run_dir, out)
+        target = os.path.join(directory, os.path.basename(out))
+        if inside or os.path.isfile(target) and not _is_link(target):
+            os.remove(target)
     except OSError:
         pass
 
@@ -679,23 +798,19 @@ def main(argv=None):
                                   expect_kernel_set=args.expect_kernel_set)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
-            report = policy_unreadable_report(args.run)
+            report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")
             rc = tool_error
     except Exception:  # noqa: BLE001 - a crash is a tool error, never a verdict
         # Without this an uncaught exception exits 1 (= REJECT under
         # --strict-exit) and leaves an older report -- possibly ACCEPT -- in place.
         complain(traceback.format_exc() + "validate_run: internal error, no report written")
-        _discard_stale_report(out)
+        _discard_stale_report(args.run, out)
         return tool_error
     try:
-        out_dir = os.path.dirname(out)
-        if out_dir:  # "--out report.json" has no directory part
-            os.makedirs(out_dir, exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
-            json.dump(report, f, indent=2, sort_keys=True)
+        _write_report(report, args.run, out)
     except Exception as exc:  # noqa: BLE001 - OSError, or a partial dump
         complain(f"validate_run: cannot write report {out}: {exc}")
-        _discard_stale_report(out)
+        _discard_stale_report(args.run, out)
         return tool_error
     if not kernel_hash.emit(out):
         complain("validate_run: cannot write to stdout")

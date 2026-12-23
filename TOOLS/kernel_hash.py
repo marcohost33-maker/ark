@@ -23,7 +23,7 @@ import math
 import os
 import re
 import sys
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterable, List, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -109,6 +109,22 @@ def canonical_bytes(value: Any) -> bytes:
     """
     out: List[str] = []
     stack: List[Any] = [value]
+
+    def push(opening: str, members: Iterable[Tuple[str, Any]], closing: str) -> None:
+        """Encode scalar members at once; only containers go back on the stack."""
+        parts: List[Any] = []
+        text = [opening]
+        for prefix, member in members:
+            text.append(prefix)
+            if isinstance(member, (dict, list)):
+                parts += (_Raw("".join(text)), member)
+                text = []
+            else:
+                text.append(_scalar(member))
+        text.append(closing)
+        parts.append(_Raw("".join(text)))
+        stack.extend(reversed(parts))
+
     while stack:
         item = stack.pop()
         if isinstance(item, _Raw):
@@ -117,22 +133,12 @@ def canonical_bytes(value: Any) -> bytes:
             if not all(isinstance(name, str) for name in item):
                 raise CanonicalizationError("an object member name is not a string")
             try:
-                names = sorted(item, key=_utf16, reverse=True)
+                names = sorted(item, key=_utf16)
             except UnicodeEncodeError as exc:
                 raise CanonicalizationError("a member name holds a lone surrogate") from exc
-            stack.append(_Raw("}"))
-            for i, name in enumerate(names):
-                stack.append(item[name])
-                comma = "," if i < len(names) - 1 else ""
-                stack.append(_Raw(comma + _scalar(name) + ":"))
-            out.append("{")
+            push("{", ((("," if i else "") + _scalar(name) + ":", item[name]) for i, name in enumerate(names)), "}")
         elif isinstance(item, list):
-            stack.append(_Raw("]"))
-            for i in range(len(item) - 1, -1, -1):
-                stack.append(item[i])
-                if i:
-                    stack.append(_Raw(","))
-            out.append("[")
+            push("[", (("," if i else "", member) for i, member in enumerate(item)), "]")
         else:
             out.append(_scalar(item))
     try:
@@ -141,12 +147,16 @@ def canonical_bytes(value: Any) -> bytes:
         raise CanonicalizationError("a string holds a lone surrogate") from exc
 
 
+def digest(value: Any) -> str:
+    """``jcs-sha256:<hex>`` of a parsed JSON value, all members included."""
+    return f"{SCHEME}:{hashlib.sha256(canonical_bytes(value)).hexdigest()}"
+
+
 def content_hash(kernel: Dict[str, Any]) -> str:
     """The ``content_hash`` value of a kernel object; its present value is ignored."""
     if not isinstance(kernel, dict):
         raise CanonicalizationError("a kernel is a JSON object")
-    subject = {name: value for name, value in kernel.items() if name != "content_hash"}
-    return f"{SCHEME}:{hashlib.sha256(canonical_bytes(subject)).hexdigest()}"
+    return digest({name: value for name, value in kernel.items() if name != "content_hash"})
 
 
 def is_kernel_name(name: str) -> bool:
@@ -198,8 +208,7 @@ def set_digest(hashes: Dict[str, str]) -> str:
 
     Covers what no single ``content_hash`` can: which kernels there are and which file is which.
     """
-    subject = {"type": SET_TYPE, "kernels": hashes}
-    return f"{SCHEME}:{hashlib.sha256(canonical_bytes(subject)).hexdigest()}"
+    return digest({"type": SET_TYPE, "kernels": hashes})
 
 
 def _load(path: str) -> Dict[str, Any]:
@@ -209,12 +218,26 @@ def _load(path: str) -> Dict[str, Any]:
     return kernel
 
 
+def require_regular_file(path: str) -> None:
+    """Refuse a stored name that is no file: opening a named pipe waits forever, a device may never end.
+
+    So may an entry of a kernel file system (``/proc/kmsg``), which passes as a regular file of size 0.
+    """
+    if not os.path.isfile(path) or not os.path.getsize(path):
+        raise OSError(f"empty or not a regular file: {path}")
+
+
 def directory_set_digest(kernels_dir: str) -> str:
     """:func:`set_digest` of the kernel files stored in a directory."""
     names = sorted(filter(is_kernel_name, os.listdir(kernels_dir)))
     if not names:
         raise CanonicalizationError("no kernel.*.json file in this directory")
-    return set_digest({name: content_hash(_load(os.path.join(kernels_dir, name))) for name in names})
+    hashes = {}
+    for name in names:
+        path = os.path.join(kernels_dir, name)
+        require_regular_file(path)
+        hashes[name] = content_hash(_load(path))
+    return set_digest(hashes)
 
 
 def check(kernel: Dict[str, Any], recomputed: str | None = None) -> Tuple[str, str]:

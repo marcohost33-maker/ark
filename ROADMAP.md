@@ -11,7 +11,7 @@
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **729 passed, 1 skipped** (lokal 2026-12-22, Linux, py3.13) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **783 passed, 2 skipped** (lokal 2026-12-22, Linux, py3.13) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -98,6 +98,9 @@ Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklasse
 - [x] **Selbstangriff auf den eigenen Stand** (gleicher Tag): Rollentausch zweier Kernel, zusätzlicher Kernel und neu gehashter Payload gingen trotz gültiger Hashes durch. Jetzt Set-Digest über Namen und Hashes, vom Aufrufer mit `--expect-kernel-set` fixierbar.
 - [x] `NEG.BASELINE.NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE`, `INVALID_METRIC_SNAPSHOT` werden gemeldet, sobald der Plan eine Baseline wählt. Damit sind REVIEW und ACCEPT_WITH_NOTES erstmals erreichbar.
 - [x] Zahlenkodierung gegen die veröffentlichte Prüfsumme der ES6-Testdatei des JCS-Projekts: 10 Mio. Zeilen gleich (lokal 2026-12-22), die ersten 10 000 dauerhaft im Test.
+- [x] **Fremdes Laufverzeichnis** (Selbstprüfung nach dem Merge von #55): Link oder Named Pipe im Lauf konnte den Report umlenken oder das Gate endlos warten lassen; `--out` auf ein Gerät löschte es nach einem Schreibfehler. Pfade werden jetzt nach Identität geprüft, nicht nach Schreibweise.
+- [x] **Urteil hing vom Interpreter ab:** 20 000 Ebenen JSON waren auf Python 3.14 ACCEPT, auf 3.12/3.13 REJECT oder Absturz. Feste Grenzen in `ark_json` (512 Ebenen, 640 Ziffern).
+- [x] Der Report nennt die angewandte Policy, ihre Herkunft und ihren Digest (Gate `policy`).
 - [ ] Nächster Schritt: die 9 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Für `baseline_type`, `selection_policy` und `created_utc` fehlt noch eine NEG-ID (Spec-Entscheid).
 
 ## Offen / zu entscheiden

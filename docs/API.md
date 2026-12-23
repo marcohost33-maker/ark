@@ -30,6 +30,10 @@ replaces any older one at that path. When no report is written, the CLI removes
 the older report where possible; if it cannot be removed either (e.g. a read-only
 or locked file on Windows), the old report stays in place and only the exit code
 signals the failure -- callers must check the exit code, not just the file.
+Inside the run directory (the default path) the report replaces whatever is stored under its name and
+no link is followed; a linked `reports/` is an error, and `reports/` must be writable. An `--out`
+elsewhere is written as it is; if that fails and it is a link, the older report behind it stays
+(`SPECS/REPORTING_POLICY_v1.md`).
 
 `--strict-exit` (opt-in, #37) makes the exit code carry the verdict as well:
 
@@ -55,6 +59,8 @@ Limits and caller rules:
   code alone. Fail-closed either way (non-zero); a caller that must tell them
   apart deletes the output path first and treats "exit 1 and no report" as a
   tool error.
+- Neither run time nor memory is bounded by a size limit: both grow linearly with the kernels. A caller
+  who takes runs from strangers limits size and time around the process.
 - Read the code of the validator itself, never of a pipeline: in
   `validate_run ... | tee log` the shell reports `tee`'s status. Use
   `python TOOLS/validate_run.py --run DIR --strict-exit > log 2>&1; rc=$?`
@@ -102,7 +108,7 @@ is therefore REJECTed by the report schema.
 |---|---|
 | `NEG.KERNEL.MISSING_<NAME>` | a required kernel file is not stored under its EXACT (case-sensitive) name (always HARD, not routable) |
 | `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
-| `NEG.KERNEL.UNREADABLE` | kernel file is not valid UTF-8 I-JSON (duplicate member name, `NaN`/`Infinity`, surrogate or noncharacter: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`), not an object, or cannot be materialised (integer beyond the int-digit limit, nesting beyond the recursion limit); also when `kernels/` cannot be listed |
+| `NEG.KERNEL.UNREADABLE` | kernel file is not valid UTF-8 I-JSON (duplicate member name, `NaN`/`Infinity`, surrogate or noncharacter: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`), not an object, or cannot be materialised (integer of more than 640 digits, nesting deeper than 512 levels), or is not a regular file (named pipe, device, directory); also when `kernels/` cannot be listed |
 | `NEG.KERNEL.MISSING_HASH` / `MISSING_VERSION` / `MISSING_PAYLOAD` | field missing or empty (`payload`: missing or `null`; `{}` is content) |
 | `NEG.KERNEL.HASH_MISMATCH` | `content_hash` claims the scheme `jcs-sha256`, but is malformed, differs from the recomputed value, or the kernel has no canonical form (`SPECS/KERNEL_CONTENT_HASH_v1.md`); always checked |
 | `NEG.KERNEL.HASH_UNVERIFIABLE` | only with `--require-content-hash`: `content_hash` is a value of another, undefined scheme. Without the flag the file is named under `not_verified` and on stderr |

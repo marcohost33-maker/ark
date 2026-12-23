@@ -23,7 +23,8 @@ HARD_FAIL, SOFT_FAIL, WARNING.
 ## NEG.POLICY.UNREADABLE (clarification, issue #33)
 When the effective policy cannot be established -- policy file missing,
 unreadable or malformed, or the run directory cannot be listed so the presence
-of a `policy.json` cannot be decided -- the run-gate CLI reports REJECT with
+of a `policy.json` cannot be decided, or the stored `policy.json` is not a regular file (a directory,
+a dangling link, a named pipe) -- the run-gate CLI reports REJECT with
 `NEG.POLICY.UNREADABLE`. The ID is HARD_FAIL and non-downgradable: no policy can
 waive the absence of a readable policy.
 
