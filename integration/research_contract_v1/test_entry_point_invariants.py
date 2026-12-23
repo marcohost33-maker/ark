@@ -670,6 +670,17 @@ def test_workflow_uses_the_action_pins_of_the_repository_and_existing_paths():
     assert paths and [p for p in paths if not (ROOT / p).exists()] == []
 
 
+@pytest.mark.parametrize("module", [path.stem for path in _modules()])
+def test_every_module_can_be_imported_first(module, tmp_path):
+    """In a fresh process, from the repository root: no module relies on another one's ``sys.path``."""
+    probe = tmp_path / "probe.py"
+    probe.write_text("import importlib, sys\nsys.path.insert(0, sys.argv[1])\n"
+                     f"importlib.import_module('integration.research_contract_v1.{module}')\n", encoding="utf-8")
+    done = subprocess.run([sys.executable, "-I", str(probe), str(ROOT)],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
 @pytest.mark.parametrize("script", ["normalize", "normalize_v1_1", "trusted_gate_pin", "trusted_gate_pin_r2"])
 def test_scripts_run_isolated(script):
     """``python -I`` drops the script directory from sys.path; the imports must still resolve."""

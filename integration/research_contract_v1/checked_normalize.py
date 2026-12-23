@@ -7,13 +7,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 import copy
+import hmac
+from pathlib import Path
+import re
+import sys
 from typing import Any
 
-import evidence_io
-from trusted_gate_pin_r2 import verify_bundle_r2, R2Error
-from trusted_gate_pin import digest as project_digest
-import hmac
-import re
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import evidence_io  # noqa: E402
+from trusted_gate_pin import digest as project_digest  # noqa: E402
+from trusted_gate_pin_r2 import R2Error, verify_bundle_r2  # noqa: E402
 
 
 def checked_normalize(
