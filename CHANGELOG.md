@@ -17,6 +17,8 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 - `integration/research_contract_v1/` (candidate, not in the freeze or the bundle): normalizers for v1.0 and v1.1
   evidence. Every entry point overwrites `--out` with a REJECT before it reads an input, refuses an `--out` that is
   one of its inputs, reads JSON only through `TOOLS/ark_json`, and accepts v1.1 evidence only with a pin.
+  Two different outputs, or help together with an output, change no file and end with exit 3, which callers must
+  check. An input that is not a regular file is refused, and no write goes through a link or a second hard link.
 
 ## [1.3.0] - unreleased
 

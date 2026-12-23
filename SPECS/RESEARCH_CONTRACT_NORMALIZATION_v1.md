@@ -70,16 +70,33 @@ any `gate_input_profiles` member) is normalized only behind a consumer pin (`ARK
 ## Input and output rules (every command line)
 
 1. Input files are read once and parsed as I-JSON by `TOOLS/ark_json.py`; a byte order mark, more than
-   8 MiB (bundle), 1 MiB (identity policy) or 64 KiB (pin), a depth above 100 or more than 100 000
-   nodes is refused. API functions apply the same grammar to a private copy of their arguments.
+   8 MiB (bundle), 1 MiB (identity policy) or 64 KiB (pin), a depth above 100, an integer of more than
+   640 digits or more than 100 000 nodes is refused. So is an input that is empty or not a regular file
+   (named pipe, device, directory). API functions apply the same grammar to a private copy of their arguments.
 2. Before the first input is read, `--out` is replaced by `{"status": "REJECT", "blocking": true, ...}`.
-   After any run, `--out` holds the result of that run or a REJECT. This includes a wrong command line,
-   an exception and an abort.
+   Unless the exit code is 3, `--out` holds the result of that run or a REJECT afterwards. This includes
+   a wrong command line, an exception and an abort.
 3. `--out` must not be an input file under any name (path, case, hard link, symbolic link, stream), nor
-   a directory or device.
-4. Not covered: a failure before the program starts (interpreter or import error), and an `--out` that the
+   a directory or device. A link stored under its name is replaced, not followed.
+4. A command line names one output. Decided by the directory entry, not by the spelling:
+
+   | Command line | Effect |
+   |---|---|
+   | one output, call invalid | the output is replaced by a REJECT where this is safe; exit 2 |
+   | the same output more than once (also as `./x`, `sub/../x`, another case) | treated as one output |
+   | two different outputs (also two links to one file), valid or not | exit 3, warning on stderr, no file changed |
+   | help (`-h`, `--help`) together with `--out` | exit 3, warning on stderr, no file changed |
+   | `--out` without a usable path, and no other output | exit 3, warning on stderr, no file changed |
+   | help alone | exit 0, no file accessed |
+
+   Tokens after `--` are never options, so they name no output.
+5. Not covered: a failure before the program starts (interpreter or import error), and an `--out` that the
    operating system refuses to change. The latter ends with exit 3 and a message that an earlier output
-   may remain.
+   may remain. A directory on the way to `--out` may be a link; that path is the caller's choice.
+
+**Callers MUST check the exit code.** After exit 3 a file at an output path may be the verdict of an earlier
+run, and nothing in the file says so. Callers MUST also use a new output path for every run, so that such a
+file cannot exist.
 
 ## Normalized record classes
 
@@ -90,9 +107,11 @@ any `gate_input_profiles` member) is normalized only behind a consumer pin (`ARK
 
 ## Exit codes
 
-- `0`: normalization completed with no blocking contradictions.
+- `0`: normalization completed with no blocking contradictions, or help was printed.
 - `2`: blocking contradictions were emitted, or a REJECT was written (pin, wrong command line, unusable shape).
-- `3`: `--out` cannot be used or written; no result of this run exists.
+  A wrong command line without any `--out` ends with `2`, too; then there is no file to write to.
+- `3`: `--out` is ambiguous or cannot be used or written; no result of this run exists, and an earlier file
+  may still be there. Do not read it.
 - `66`: the bundle or the identity policy is not one readable I-JSON object (REJECT written). The gate
   preflight (`trusted_gate_pin_r2.py`) reports this case as `2`.
 

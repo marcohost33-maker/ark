@@ -16,7 +16,20 @@ This integration layer maps shared Research Contract evidence into deterministic
 - supersession FAIL/stale-dependency findings are blocking contradictions;
 - output is deterministic for identical JSON input plus identical selected policy and emits a SHA-256 `output_digest`.
 
-- `--out` never keeps an earlier verdict, is never an input file, and every input is read once by the one ARK JSON grammar (specification, "Input and output rules").
+- unless the exit code is 3, `--out` never keeps an earlier verdict; it is never an input file, and every input is read once by the one ARK JSON grammar (specification, "Input and output rules").
+
+## Callers must check exit 3
+
+Two different `--out` paths, or `--out` together with `--help`, end with exit 3 and change **no** file: the tool
+does not guess which one was meant. An earlier `PASS` may therefore still be there. Callers MUST
+
+1. check the exit code before they open the file, and treat 3 as "no result";
+2. use a new output path for every run.
+
+```sh
+out="$(mktemp -d)/result.json"
+python integration/research_contract_v1/normalize.py bundle.json --identity-policy policy.json --out "$out" || exit 1
+```
 
 ## Identity policy is a consumer input
 

@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-23T16:18:26.045465+00:00",
+  "created_utc": "2026-12-23T16:26:16.934375+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "2e2b71dcb6ca4af5bd80a7c2c4322955ad3124fa1c194f34edf238507954a490",
-      "bytes": 18225
+      "sha256": "c2abf4af532a21cee2b65c76d158522121135536bfad675118dc012783092445",
+      "bytes": 18451
     },
     {
       "path": "LICENSE",
@@ -104,8 +104,8 @@
     },
     {
       "path": "SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md",
-      "sha256": "8e0b3f1cf7f62f2ca23d8865ef5e79760ff503c96556329bd6e6357161cf0dff",
-      "bytes": 6134
+      "sha256": "8e04d5661563511315b17be3067549bb3327dcafa2c6e3743a29ad70910098ca",
+      "bytes": 7607
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",

@@ -4,6 +4,7 @@ I1  No path leaves an earlier PASS in ``--out``.
 I2  One JSON grammar (``TOOLS/ark_json``), each file read once, checks and use see one snapshot.
 I3  ``--out`` is never an input file, under any name.
 I4  v1.1 material is accepted only with the consumer pin.
+I5  A call names one output; two outputs, or help with an output, change no file (exit 3).
 """
 from __future__ import annotations
 
@@ -136,6 +137,7 @@ DAMAGE = {
     "deep": _member("[" * 200 + "]" * 200),
     "recursion": _member("[" * 100_000 + "]" * 100_000),
     "huge-integer": _member("9" * 5000),
+    "641-digits": _member("9" * 641),  # ark_json.MAX_INT_DIGITS + 1; Python itself takes 4300
     "too-large": lambda raw: raw + b" " * evidence_io.MAX_BUNDLE_BYTES,
     "not-an-object": lambda raw: b"[]",
 }
@@ -217,6 +219,194 @@ def test_wrong_command_line_does_not_overwrite_an_input(tmp_path):
     run.out = run.files["pin"]
     assert run(run.argv() + ["--no-such-option"]) == 3
     assert run.files["pin"].read_bytes() == PIN
+
+
+# ------------------------------- I5: one output, or no file is touched ------------------------------- #
+def _files(root: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+def _refused_untouched(run: Run, argv: list[str], root: Path, capsys, reason: str) -> None:
+    before = _files(root)
+    assert run(argv) == evidence_io.EX_OUTPUT
+    assert _files(root) == before
+    said = capsys.readouterr()
+    record = json.loads(said.err)
+    assert said.out == "" and record["status"] == "REJECT" and record["reason"].startswith(reason)
+    assert "no file changed" in record["reason"] and "NOT a result" in record["reason"]
+
+
+@pytest.mark.parametrize("wrong", [[], ["--no-such-option"]], ids=["valid", "invalid"])
+@pytest.mark.parametrize("form", ["two-tokens", "attached", "first", "new-file", "same-name-elsewhere"])
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_two_outputs_change_no_file(tool, form, wrong, tmp_path, capsys):
+    run, other = Run(tool, tmp_path), tmp_path / "other.json"
+    if form == "same-name-elsewhere":
+        other = tmp_path / "sub" / run.out.name
+        other.parent.mkdir()
+    if form != "new-file":
+        other.write_bytes(b"unrelated")
+    argv = {"attached": run.argv() + [f"--out={other}"], "first": [f"--out={other}"] + run.argv()}.get(
+        form, run.argv() + ["--out", str(other)])
+    _refused_untouched(run, argv + wrong, tmp_path, capsys, "cli:conflicting-outputs")
+
+
+@pytest.mark.parametrize("ask", ["-h", "--help", "-hh", "-hx"])
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_help_with_an_output_changes_no_file(tool, ask, tmp_path, capsys):
+    run = Run(tool, tmp_path)
+    for argv in (run.argv() + [ask], [ask] + run.argv(), [ask, f"--out={run.out}"], ["--out", ask]):
+        _refused_untouched(run, argv, tmp_path, capsys, "cli:help-with-output")
+
+
+@pytest.mark.parametrize("ask", ["-h", "--help", "-hh"])
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_help_alone_exits_0_without_touching_a_file(tool, ask, tmp_path, monkeypatch, capsys):
+    run = Run(tool, tmp_path)
+    before = _files(tmp_path)
+    for name in ("check_output_path", "write_report", "_invalidate", "read_bounded"):
+        monkeypatch.setattr(evidence_io, name, None)  # calling it would raise
+    with pytest.raises(SystemExit) as done:
+        run([ask])
+    assert done.value.code == 0 and "--out" in capsys.readouterr().out
+    assert _files(tmp_path) == before
+
+
+@pytest.mark.parametrize("name", ["-1", "-.5", "-1.5", "-", "-a b.json"])
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_output_name_that_looks_like_an_option(tool, name, tmp_path, monkeypatch):
+    """argparse takes these as values, so a refused command line has to find them, too."""
+    run = Run(tool, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    run.out = run.out.rename(tmp_path / name)
+    argv = run.argv()
+    argv[argv.index(str(run.out))] = name
+    assert run(argv + ["--no-such-option"]) == 2
+    assert run.assert_rejected()["reason"].startswith("usage:")
+    assert run(argv) == 0
+    assert json.loads(run.out.read_bytes()).get("status") != "REJECT"
+
+
+@pytest.mark.parametrize("tokens", [["--out"], ["--out="], ["--out", ""], ["--out", "--no-such-option"],
+                                    ["--out", "-r.json"], ["--out", "--", "out.json"]], ids="_".join)
+def test_output_option_without_a_path_changes_no_file(tokens, tmp_path, monkeypatch, capsys):
+    run = Run("modern", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "-r.json").write_bytes(STALE)
+    argv = run.argv()
+    at = argv.index("--out")
+    _refused_untouched(run, argv[:at] + argv[at + 2:] + tokens, tmp_path, capsys, "cli:output-without-path")
+
+
+@pytest.mark.parametrize("tokens", [["--out="], ["--out", ""], ["--out", "--out"]], ids="_".join)
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_one_output_and_an_empty_one_is_a_reject(tool, tokens, tmp_path):
+    run = Run(tool, tmp_path)
+    assert run(run.argv() + tokens) == 2
+    assert run.assert_rejected()["reason"].startswith("usage:")
+
+
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_tokens_after_the_end_of_options_are_not_outputs(tool, tmp_path):
+    run, other = Run(tool, tmp_path), tmp_path / "other.json"
+    other.write_bytes(b"unrelated")
+    for tokens in (["--", "--out", str(other)], ["--", f"--out={other}"], ["--", "--help"]):
+        run.out.write_bytes(STALE)
+        assert run(run.argv() + tokens) == 2
+        assert run.assert_rejected()["reason"].startswith("usage:")
+        assert other.read_bytes() == b"unrelated"
+
+
+def _spelled_same(out: Path) -> Path:
+    return out
+
+
+def _spelled_dot(out: Path) -> Path:
+    return Path(os.path.join(out.parent, "sub", os.pardir, out.name))
+
+
+def _spelled_relative(out: Path) -> Path:
+    return Path(out.name)
+
+
+def _spelled_case(out: Path) -> Path:
+    return _other_case(out, out.parent)
+
+
+def _spelled_directory_case(out: Path) -> Path:
+    """On macOS ``realpath`` keeps the case it was given, so only the identity of the directory tells."""
+    return _other_case(out.parent, out.parent) / out.name
+
+
+def _spelled_linked_directory(out: Path) -> Path:
+    link = out.parent.parent / (out.parent.name + "-link")
+    if os.name == "nt":
+        import _winapi  # a junction needs no privilege, a symbolic link does
+        _winapi.CreateJunction(str(out.parent), str(link))
+    else:
+        link.symlink_to(out.parent, target_is_directory=True)
+    return link / out.name
+
+
+@pytest.mark.parametrize("spell", [_spelled_same, _spelled_dot, _spelled_relative, _spelled_case, _spelled_directory_case,
+                                   _spelled_linked_directory],
+                         ids=lambda f: f.__name__.removeprefix("_spelled_"))
+@pytest.mark.parametrize("tool", sorted(CLIS))
+def test_one_output_named_twice_is_one_output(tool, spell, tmp_path, monkeypatch):
+    run = Run(tool, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    again = ["--out", str(spell(run.out))]
+    assert run(run.argv() + again) == 0
+    assert json.loads(run.out.read_bytes()).get("status") != "REJECT"
+    run.out.write_bytes(STALE)
+    assert run(run.argv() + again + ["--no-such-option"]) == 2
+    run.assert_rejected()
+
+
+@pytest.mark.parametrize("link", ["_hardlink", "_symlink"])
+def test_a_link_to_the_output_is_a_second_output(link, tmp_path, capsys):
+    """Replacing one entry leaves the earlier verdict readable under the other."""
+    run = Run("modern", tmp_path)
+    other = {"_hardlink": _hardlink, "_symlink": _symlink}[link](run.out, tmp_path)
+    _refused_untouched(run, run.argv() + ["--out", str(other)], tmp_path, capsys, "cli:conflicting-outputs")
+    if link == "_hardlink":  # also when both are spelled in another case than stored
+        capital = [p.with_name(p.name.upper()) for p in (run.out, other)]
+        run.out = capital[0]
+        _refused_untouched(run, run.argv() + ["--out", str(capital[1])], tmp_path, capsys, "cli:conflicting-outputs")
+
+
+def test_a_second_hard_link_is_never_written_in_place(tmp_path, monkeypatch, capsys):
+    """The in-place fallback would carry the REJECT into a file nobody named."""
+    run = Run("modern", tmp_path)
+    other = _hardlink(run.out, tmp_path)
+
+    def refused(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(evidence_io.tempfile, "mkstemp", refused)
+    assert run() == evidence_io.EX_OUTPUT
+    assert other.read_bytes() == STALE
+    assert "EARLIER OUTPUT MAY REMAIN" in capsys.readouterr().err
+
+
+# ------------------------------- inputs that are no files ------------------------------- #
+def test_input_that_is_a_device_is_refused(tmp_path):
+    with pytest.raises(evidence_io.InputError, match="not a regular file"):
+        evidence_io.read_bounded(Path(os.devnull), 10)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes in this file system")
+@pytest.mark.parametrize("tool,name", INPUTS)
+def test_named_pipe_as_input_is_refused_and_does_not_block(tool, name, tmp_path):
+    run = Run(tool, tmp_path)
+    run.files[name].unlink()
+    os.mkfifo(run.files[name])
+    script = HERE / f"{CLIS[tool].__module__}.py"
+    done = subprocess.run([sys.executable, str(script), *run.argv()],
+                          stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=False)
+    assert done.returncode in (2, 66)
+    assert "not a regular file" in run.assert_rejected()["reason"]
 
 
 def test_failed_final_write_leaves_a_reject(tmp_path, monkeypatch):
