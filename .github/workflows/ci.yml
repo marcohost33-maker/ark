@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTEST_ADDOPTS: -rs  # name the skipped tests: a platform that skips a check has not passed it
+
 jobs:
   gate:
     name: gate

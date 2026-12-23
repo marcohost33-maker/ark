@@ -11,6 +11,8 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -153,3 +155,57 @@ def test_no_tool_parses_json_outside_ark_json():
             ):
                 offenders.append(f"{path.name}:{node.lineno} json.{node.attr}")
     assert offenders == []
+
+
+# ----------------------------------- limits ----------------------------------- #
+# The interpreter has its own limits, but they depend on version, platform and environment.
+def _nested(depth: int) -> str:
+    return '{"a":' * (depth // 2) + "[" * (depth - depth // 2) + "]" * (depth - depth // 2) + "}" * (depth // 2)
+
+
+def test_nesting_limit_is_exact():
+    ark_json.loads(_nested(ark_json.MAX_DEPTH))
+    ark_json.loads("[[]," + _nested(ark_json.MAX_DEPTH - 1) + ",[]]")  # as deep, but more brackets than levels
+    with pytest.raises(ark_json.StrictJSONError, match="nesting"):
+        ark_json.loads(_nested(ark_json.MAX_DEPTH + 1))
+
+
+def test_only_nesting_counts_not_the_number_of_brackets():
+    many = ark_json.MAX_DEPTH * 3
+    assert len(ark_json.loads("[" + ",".join(["[{}]"] * many) + "]")) == many
+    text = json.dumps({"[" * many: '\\" [' * many, "x": ["{" * many + "\\"]})
+    assert ark_json.loads(text) == json.loads(text)
+    with pytest.raises(ark_json.StrictJSONError, match="nesting"):  # a bracket after an escaped quote still counts
+        ark_json.loads('["\\"",' + _nested(ark_json.MAX_DEPTH) + "]")
+
+
+def test_the_nesting_scan_is_linear_for_an_unterminated_string():
+    with pytest.raises(ValueError):  # quadratic it would take minutes
+        ark_json.loads("[" * 600 + "]" * 600 + '"' + '\\"' * 1_000_000)
+
+
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_integer_digit_limit_is_exact(sign):
+    digits = "9" * ark_json.MAX_INT_DIGITS
+    assert ark_json.loads(sign + digits) == int(sign + digits)
+    with pytest.raises(ark_json.StrictJSONError, match="digits"):
+        ark_json.loads(sign + digits + "9")
+
+
+@pytest.mark.parametrize("setting", ["0", "640", "100000"])
+def test_limits_do_not_depend_on_the_environment(setting):
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import ark_json\n"
+            "ark_json.loads('9' * 640)\n"
+            "try: ark_json.loads('9' * 641)\n"
+            "except ark_json.StrictJSONError: print('refused')")
+    done = subprocess.run([sys.executable, "-c", code, str(ROOT / "TOOLS")], capture_output=True, text=True,
+                          env={**os.environ, "PYTHONINTMAXSTRDIGITS": setting}, check=True)
+    assert done.stdout.strip() == "refused"
+
+
+def test_forbidden_code_points_are_exactly_those_of_rfc_7493():
+    for cp in range(0x110000):
+        surrogate = 0xD800 <= cp <= 0xDFFF
+        nonchar = 0xFDD0 <= cp <= 0xFDEF or cp & 0xFFFE == 0xFFFE
+        want = f"surrogate U+{cp:04X}" if surrogate else f"noncharacter U+{cp:04X}" if nonchar else None
+        assert ark_json.forbidden_code_point(chr(cp)) == want
