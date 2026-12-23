@@ -165,6 +165,7 @@ def _nested(depth: int) -> str:
 
 def test_nesting_limit_is_exact():
     ark_json.loads(_nested(ark_json.MAX_DEPTH))
+    ark_json.loads("[[]," + _nested(ark_json.MAX_DEPTH - 1) + ",[]]")  # as deep, but more brackets than levels
     with pytest.raises(ark_json.StrictJSONError, match="nesting"):
         ark_json.loads(_nested(ark_json.MAX_DEPTH + 1))
 

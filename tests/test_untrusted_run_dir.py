@@ -117,13 +117,41 @@ def test_a_failed_write_deletes_only_a_report(run, tmp_path):
     assert (tmp_path / "device").is_symlink()
 
 
+@pytest.mark.parametrize("kind, kept", [("pipe", True), ("link", True), ("file", False)])
+def test_the_clean_up_deletes_only_a_regular_file(run, tmp_path, monkeypatch, kind, kept):
+    """A pipe stands for a device: same branch, nothing lost if the check is missing."""
+    out = tmp_path / "out"
+    if kind == "pipe":
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("needs named pipes")
+        os.mkfifo(out)
+    elif kind == "link":
+        (tmp_path / "older.json").write_text("{}", encoding="utf-8")
+        _link(out, tmp_path / "older.json")
+    else:
+        out.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(vr, "validate_run", lambda *a, **k: 1 / 0)
+    assert vr.main(["--run", str(run), "--out", str(out), "--strict-exit"]) == 2
+    assert os.path.lexists(out) is kept
+
+
+def test_the_clean_up_removes_a_planted_link_but_not_its_target(run, tmp_path, monkeypatch):
+    """Otherwise the producer leaves a finished ACCEPT to be read after the tool failed."""
+    report, accept = run / "reports" / "gate_report.json", tmp_path / "accept.json"
+    report.rename(accept)
+    _link(report, accept)
+    monkeypatch.setattr(vr, "validate_run", lambda *a, **k: 1 / 0)
+    assert vr.main(["--run", str(run), "--strict-exit"]) == 2
+    assert not os.path.lexists(report) and _status(accept) == "ACCEPT"
+
+
 def test_the_run_directory_itself_is_no_report_path(run):
     assert vr.main(["--run", str(run), "--out", str(run), "--strict-exit"]) == 2
     assert (run / "kernels").is_dir()
 
 
 @pytest.mark.parametrize("run_dir, out, inside", [
-    ("r", "r/reports/x.json", True), ("r", "r/../x.json", False), ("r", "r2/x.json", False), ("r", "r", False),
+    ("r", "r/reports/x.json", True), ("r", "r/../x.json", False), ("r", "r/./../x.json", False), ("r", "r2/x.json", False), ("r", "r", False),
     ("", "reports/x.json", True), (".", "x.json", True), ("r/", "r//./x.json", True), ("r2/../r", "r/x.json", True),
 ])
 def test_what_counts_as_inside_the_run(tmp_path, monkeypatch, run_dir, out, inside):

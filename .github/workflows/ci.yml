@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTEST_ADDOPTS: -rs  # name the skipped tests: a platform that skips a check has not passed it
+
 jobs:
   gate:
     name: gate
@@ -30,7 +33,7 @@ jobs:
       - name: freeze-manifest gate (ARK-NG-002, fail-closed)
         run: python TOOLS/freeze_manifest.py
       - name: pytest
-        run: pytest -q -rs
+        run: pytest -q
       - name: release SBOM path (ARK-R8-002, same script as release.yml)
         run: python TOOLS/release_sbom.py --out "$RUNNER_TEMP/sbom"
       - name: release bundle (ARK-R8-001, software subject; must equal the committed digest pin)
@@ -69,7 +72,7 @@ jobs:
       - name: freeze-manifest gate (byte-identical checkout on every OS)
         run: python TOOLS/freeze_manifest.py
       - name: pytest
-        run: pytest -q -rs
+        run: pytest -q
       # Same pin on every OS: the release bundle is byte-identical across platforms.
       - name: release bundle (ARK-R8-001, must equal the committed digest pin)
         shell: bash

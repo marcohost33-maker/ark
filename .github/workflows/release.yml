@@ -54,7 +54,7 @@ jobs:
         run: python -m compileall -q TOOLS tests
 
       - name: Test suite on the release commit (includes version + release-gate tests)
-        run: pytest -q -rs
+        run: pytest -q
 
       - name: Freeze-manifest gate (must be in sync at release)
         run: python TOOLS/freeze_manifest.py

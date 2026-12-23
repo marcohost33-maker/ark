@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-22T23:43:08.088349+00:00",
+  "created_utc": "2026-12-23T00:01:04.699971+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,7 +19,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "bba6d43f438d0315a445e302e75b73e0492dc9acd75a86df9e44946f2aed890c",
+      "sha256": "1a307977667a12458e87365a346ef672cc515cedf2985bdf3b78f1e6f46dc0b8",
       "bytes": 3614
     },
     {
@@ -394,8 +394,8 @@
     },
     {
       "path": "tests/test_ark_json.py",
-      "sha256": "d95aeef5df8f07df71d1f642f5bdbd06ab19986c6c6821367d35fba718977e5c",
-      "bytes": 8733
+      "sha256": "4225d05387a58865bcea965467c1d6626da19cdb5d768a3449e0c5c822dd621d",
+      "bytes": 8845
     },
     {
       "path": "tests/test_example_minimal_run.py",
@@ -474,8 +474,8 @@
     },
     {
       "path": "tests/test_untrusted_run_dir.py",
-      "sha256": "e7a91773f1200628dc72fefaa5f16c72caf0c77c7f9baeade0c99cf77e24d085",
-      "bytes": 10338
+      "sha256": "c8cf4b6af5a3916cb852423fbfea2975c60f14c20247f4de6fae427b3c249ffd",
+      "bytes": 11703
     },
     {
       "path": "tests/test_validate_run_hardening.py",
