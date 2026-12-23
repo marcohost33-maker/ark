@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-23T00:08:45.140573+00:00",
+  "created_utc": "2026-12-23T16:26:16.934375+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "fdebcf6e323db32470fe6568ee0d3e3ea5f9833df86319448ad66397d00fc7e5",
-      "bytes": 17591
+      "sha256": "c2abf4af532a21cee2b65c76d158522121135536bfad675118dc012783092445",
+      "bytes": 18451
     },
     {
       "path": "LICENSE",
@@ -19,7 +19,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "ee6c9d6fb4c63aed348cb99bb427a27ada78c49cbb645e9c28745b95be240750",
+      "sha256": "a65e5417d2f6fb9dcafb476c3f9f882c2029ed32bc11fa607669e7174ea70ebc",
       "bytes": 3614
     },
     {
@@ -101,6 +101,11 @@
       "path": "SPECS/REPORTING_POLICY_v1.md",
       "sha256": "86b80d1c6d7d3feccccb3aadb5088de082af9850b76b0404ec273d56de591568",
       "bytes": 4472
+    },
+    {
+      "path": "SPECS/RESEARCH_CONTRACT_NORMALIZATION_v1.md",
+      "sha256": "8e04d5661563511315b17be3067549bb3327dcafa2c6e3743a29ad70910098ca",
+      "bytes": 7607
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -201,6 +206,16 @@
       "path": "TESTVECTORS/report/schema_invalid.json",
       "sha256": "93ca23a3bd525b88d2742f286e0324e9a1e482897020e2f4bf51de3e7d95bfc2",
       "bytes": 272
+    },
+    {
+      "path": "TESTVECTORS/research_contract/dde_v1_0_scalar_linear.json",
+      "sha256": "fe1e7438d0ac6f390c109083c7fb82f4f9e6e3d675e984dc3537a33728f0c182",
+      "bytes": 5225
+    },
+    {
+      "path": "TESTVECTORS/research_contract/dde_v1_1_scalar_linear.json",
+      "sha256": "cae3119eeabf603a3a57a5504414328580c10200ed24d9b4b07a8205dd237f1c",
+      "bytes": 16290
     },
     {
       "path": "TESTVECTORS/severity/kernel_hard.json",
