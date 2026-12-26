@@ -55,6 +55,8 @@ of an **undefined** scheme.
 - The file name is not part of the subject. A model stored as `kernel.env.json` keeps a valid hash,
   and an added `kernel.*.json` file has one too.
 - Nothing is said about whether the content is right.
+- A number is hashed as the double a reader gets, not as the text in the file: `2.00000000000000001` and `2.0`
+  have the same hash. A value that needs more digits than a double holds belongs in a string.
 
 Section 4 closes the first two points for a caller who has the digest from outside the run.
 

@@ -1,0 +1,32 @@
+{
+  "name": "baseline_fields_invalid",
+  "inputs": {
+    "kernel_plan": {
+      "baseline_id": "BASE_1"
+    },
+    "kernel_baseline": {
+      "baseline_id": "BASE_1",
+      "baseline_type": "nightly",
+      "baseline_scope": "example",
+      "baseline_version": "1.0.0",
+      "metric_snapshot": {
+        "METRIC.x": 1.5
+      },
+      "selection_policy": "",
+      "created_utc": "2026-12-22"
+    },
+    "baseline_registry": null
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.BASELINE.INVALID_CREATED_UTC",
+      "NEG.BASELINE.INVALID_SELECTION_POLICY",
+      "NEG.BASELINE.INVALID_TYPE"
+    ]
+  },
+  "tags": [
+    "baseline",
+    "negative"
+  ]
+}

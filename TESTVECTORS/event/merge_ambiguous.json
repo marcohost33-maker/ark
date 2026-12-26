@@ -1,0 +1,54 @@
+{
+  "name": "event_merge_ambiguous",
+  "inputs": {
+    "t_grid": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "score": [
+      0.0,
+      0.9,
+      0.9,
+      0.0,
+      0.9,
+      0.9,
+      0.0
+    ],
+    "parameters": {
+      "threshold": 0.5,
+      "delta": 0.1,
+      "merge_gap": 2
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.EVENT.MERGE_AMBIGUOUS"
+    ],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 1,
+          "t_end": 2,
+          "t_exit_detected": 3,
+          "support_count": 2
+        },
+        {
+          "t_start": 4,
+          "t_end": 5,
+          "t_exit_detected": 6,
+          "support_count": 2
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "negative"
+  ]
+}

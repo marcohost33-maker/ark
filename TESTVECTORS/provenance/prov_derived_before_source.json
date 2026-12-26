@@ -1,0 +1,110 @@
+{
+  "name": "prov_derived_before_source",
+  "inputs": {
+    "prov": {
+      "entities": [
+        {
+          "id": "entity:raw",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        },
+        {
+          "id": "entity:mid",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        },
+        {
+          "id": "entity:out",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        }
+      ],
+      "activities": [
+        {
+          "id": "activity:first",
+          "kind": "step",
+          "start_utc": "2026-12-26T12:00:00Z",
+          "end_utc": "2026-12-26T13:00:00Z",
+          "tool_version": null
+        },
+        {
+          "id": "activity:untimed",
+          "kind": "step",
+          "start_utc": null,
+          "end_utc": null,
+          "tool_version": null
+        },
+        {
+          "id": "activity:last",
+          "kind": "step",
+          "start_utc": "2026-12-26T10:00:00Z",
+          "end_utc": "2026-12-26T11:00:00Z",
+          "tool_version": null
+        }
+      ],
+      "agents": [
+        {
+          "id": "agent:ark",
+          "kind": "tool",
+          "name": "ARK",
+          "version": null
+        }
+      ],
+      "edges": [
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:raw",
+          "dst": "activity:first"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:mid",
+          "dst": "activity:untimed"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:out",
+          "dst": "activity:last"
+        },
+        {
+          "type": "wasDerivedFrom",
+          "src": "entity:mid",
+          "dst": "entity:raw"
+        },
+        {
+          "type": "wasDerivedFrom",
+          "src": "entity:out",
+          "dst": "entity:mid"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:first",
+          "dst": "agent:ark"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:untimed",
+          "dst": "agent:ark"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:last",
+          "dst": "agent:ark"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.PROV.TIME_ORDER"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "negative"
+  ]
+}

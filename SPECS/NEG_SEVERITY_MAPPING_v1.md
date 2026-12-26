@@ -42,22 +42,17 @@ requires a verified hash and the value belongs to an undefined scheme, `SET_MISM
 expects another set of kernels. All are HARD_FAIL and non-downgradable through the `NEG.KERNEL.` prefix.
 
 ## NEG.BASELINE.* reported by the run gate
-`NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE`, `INVALID_METRIC_SNAPSHOT`, only for a baseline the
-plan selects (`SPECS/BASELINE_POLICY_v1.md`). The last two are SOFT_FAIL: they are the first findings of
-the run gate that lead to `REVIEW` and that a policy can soften. `INCOMPATIBLE_VERSION` can be softened
-as well; a caller who does not want that passes an own `--policy`.
+`NOT_FOUND`, `INCOMPATIBLE_VERSION`, `INVALID_SCOPE`, `INVALID_METRIC_SNAPSHOT`, `INVALID_TYPE`,
+`INVALID_SELECTION_POLICY`, `INVALID_CREATED_UTC`, only for a baseline the plan selects, and `MULTIPLE_MATCHES`,
+`REGISTRY_MISMATCH` only against a registry of the caller (`SPECS/BASELINE_POLICY_v1.md`). The `INVALID_*` IDs
+and `REGISTRY_MISMATCH` are SOFT_FAIL: they lead to `REVIEW`, and a policy can soften them.
+`INCOMPATIBLE_VERSION` can be softened as well; a caller who does not want that passes an own `--policy`.
+
+## NEG.EVENT.*, NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
+The conditions are in `SPECS/EVENT_FINDING_v1.md`, `SPECS/PROVENANCE_MINIMAL_v1.md` and
+`SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports none of them.
 
 ## Declared, not emitted
-These IDs have a severity, but no tool in `TOOLS/` reports them. The mapping serves callers that do
-their own checks; the absence of such an ID in a report of `validate_run` means that nobody looked.
-`tests/test_gate_coverage.py` keeps the list equal to the code.
-
-- `NEG.ARCHIVE.SCHEMATRON_FAIL`
-- `NEG.ARCHIVE.SCHEMA_FAIL`
-- `NEG.BASELINE.MULTIPLE_MATCHES`
-- `NEG.BASELINE.REGISTRY_MISMATCH`
-- `NEG.EVENT.BOUNDARY_UNSTABLE`
-- `NEG.EVENT.HYSTERESIS_REQUIRED`
-- `NEG.EVENT.MERGE_AMBIGUOUS`
-- `NEG.EVENT.NO_BRACKET`
-- `NEG.EVENT.SHORT_WINDOW`
+IDs that have a severity, but that no tool in `TOOLS/` reports, would be listed here: the absence of such an ID
+means that nobody looked. `tests/test_gate_coverage.py` keeps the list equal to the code. Since 1.3.0 it is
+empty.

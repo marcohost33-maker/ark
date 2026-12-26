@@ -1,0 +1,44 @@
+{
+  "name": "event_hysteresis_required",
+  "inputs": {
+    "t_grid": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "score": [
+      0.0,
+      0.9,
+      0.9,
+      0.1,
+      0.0
+    ],
+    "parameters": {
+      "threshold": 0.5,
+      "delta": 0.1,
+      "model_tol": 0.1
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.EVENT.HYSTERESIS_REQUIRED"
+    ],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 1,
+          "t_end": 2,
+          "t_exit_detected": 3,
+          "support_count": 2
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "negative"
+  ]
+}

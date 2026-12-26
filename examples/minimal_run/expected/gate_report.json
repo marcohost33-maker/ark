@@ -57,6 +57,12 @@
       "result": "NOT_APPLICABLE"
     },
     {
+      "digest": null,
+      "gate": "baseline.registry",
+      "neg_ids": [],
+      "result": "NOT_EVALUATED"
+    },
+    {
       "gate": "report.schema",
       "neg_ids": [],
       "result": "PASS"

@@ -1,0 +1,32 @@
+{
+  "name": "event_short_window",
+  "inputs": {
+    "t_grid": [
+      0,
+      1,
+      2
+    ],
+    "score": [
+      0.0,
+      0.9,
+      0.0
+    ],
+    "parameters": {
+      "threshold": 0.5,
+      "delta": 0.1
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.EVENT.SHORT_WINDOW"
+    ],
+    "outputs": {
+      "windows": []
+    }
+  },
+  "tags": [
+    "event",
+    "negative"
+  ]
+}

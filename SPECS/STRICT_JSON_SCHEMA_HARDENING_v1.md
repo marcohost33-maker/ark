@@ -7,7 +7,8 @@ Recommended hardening rules:
 - minLength/minItems where sensible
 - enum for constrained strings
 - format: date-time for timestamps: the RFC 3339 section 5.6 form, not any ISO 8601 form (no basic
-  format, week date, missing seconds or `+0000`). A leap second (`:60`) is refused
+  format, week date, missing seconds or `+0000`). A leap second (`:60`) is refused. One grammar for all tools,
+  `TOOLS/ark_time.py`; instants are compared exactly, at any number of fraction digits
 - use JSON Schema 2020-12 consistently
 
 ## Input grammar: I-JSON (normative, 2026-11-20)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -31,6 +32,7 @@ def _mini_repo(freeze_mod, tmp_path: Path) -> Path:
     tracked.write_text("hello\n", encoding="utf-8")
     manifest = {
         "artifact": "mini",
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [
             {
                 "path": "data.txt",
@@ -55,6 +57,7 @@ def _policy_repo_with_unpinned_required_file(freeze_mod, tmp_path: Path) -> Path
     unpinned.write_text("VALUE = 2\n", encoding="utf-8")
     manifest = {
         "artifact": "mini-policy",
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [
             {
                 "path": "TOOLS/known.py",
@@ -281,3 +284,77 @@ def test_refreeze_of_changed_content_gets_a_new_freeze_time(freeze_mod, tmp_path
     again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
     assert again["created_utc"] != "2000-01-01T00:00:00+00:00"
     assert again["files"] != first["files"]
+
+
+@pytest.mark.parametrize("change", [
+    {"artifact": None}, {"artifact": 5}, {"artifact": ""}, {"artifact": "ARK-Core_v9.9.9_freeze"},
+    {"created_utc": "yesterday"}, {"note": 1},
+])
+def test_what_the_gate_refuses_about_the_form_a_refreeze_repairs(freeze_mod, tmp_path, change):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "FREEZE_MANIFEST_v1.0.0.json"
+    good = freeze_mod.load_manifest(str(repo / "artifacts" / "manifest.json"))
+    good["artifact"] = "ARK-Core_v1.0.0_freeze"
+    mpath.write_text(json.dumps(good), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+    mpath.write_text(json.dumps({**good, **change}), encoding="utf-8")
+    want = "NEG.ARCHIVE.MANIFEST_MISMATCH" if "artifact" in change else "NEG.ARCHIVE.SCHEMA_FAIL"
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == [want]
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    mpath.write_text(json.dumps(again), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+    assert (again["created_utc"] == good["created_utc"]) == ("created_utc" not in change)  # same content, same freeze
+
+
+def test_a_manifest_under_another_name_still_needs_an_artifact(freeze_mod, tmp_path):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    manifest = freeze_mod.load_manifest(str(mpath))
+    del manifest["artifact"]
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+
+
+@pytest.mark.parametrize("length", [1.0, "1", None, True])  # 1.0 and True are equal to 1
+def test_a_length_is_an_integer(freeze_mod, tmp_path, length):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    (repo / "data.txt").write_bytes(b"x")  # one byte on every OS, no newline translation
+    manifest = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert manifest["files"][0]["bytes"] == 1
+    manifest["files"][0]["bytes"] = length
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert type(again["files"][0]["bytes"]) is int  # == cannot tell it from 1.0 or True
+    mpath.write_text(json.dumps(again), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda files: files.reverse(), lambda files: files.append(dict(files[0])), lambda files: files[0].update(mode="0644"),
+    lambda files: files[0].update(sha256=files[0]["sha256"].upper()), lambda files: files[0].pop("bytes"),
+    lambda files: files.append("x"), lambda files: files.append({"path": 5}),
+], ids=["order", "twice", "member", "case", "no-length", "no-object", "no-path"])
+def test_a_refreeze_repairs_every_fault_of_the_file_list(freeze_mod, tmp_path, spoil):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    (repo / "TOOLS").mkdir()
+    (repo / "TOOLS" / "x.py").write_text("X = 1\n", encoding="utf-8")
+    manifest = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert len(manifest["files"]) == 2
+    spoil(manifest["files"])
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) != []
+    mpath.write_text(json.dumps(freeze_mod.regenerate_manifest(str(mpath), root=str(repo))), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+
+
+def test_the_command_line_says_that_it_repaired_a_length(freeze_mod, tmp_path):
+    copy = tmp_path / Path(freeze_mod.DEFAULT_MANIFEST).name
+    manifest = freeze_mod.load_manifest(str(ROOT / freeze_mod.DEFAULT_MANIFEST))
+    manifest["files"][0]["bytes"] = float(manifest["files"][0]["bytes"])
+    copy.write_text(json.dumps(manifest), encoding="utf-8")
+    call = [sys.executable, str(ROOT / "TOOLS" / "freeze_manifest.py"), "--manifest", str(copy), "--regenerate"]
+    said = [subprocess.run(call, capture_output=True, text=True, timeout=60).stdout.split(" ")[0] for _ in "12"]
+    assert said == ["re-froze", "already"]

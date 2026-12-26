@@ -1,0 +1,40 @@
+{
+  "name": "event_decimal_duration",
+  "inputs": {
+    "t_grid": [
+      0.0,
+      0.1,
+      0.3,
+      0.4
+    ],
+    "score": [
+      0.0,
+      1.0,
+      1.0,
+      0.0
+    ],
+    "parameters": {
+      "threshold": 0.5,
+      "delta": 0.1,
+      "min_duration": 0.2
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 0.1,
+          "t_end": 0.3,
+          "t_exit_detected": 0.4,
+          "support_count": 2
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "positive"
+  ]
+}

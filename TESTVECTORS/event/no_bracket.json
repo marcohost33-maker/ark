@@ -1,0 +1,49 @@
+{
+  "name": "event_no_bracket",
+  "inputs": {
+    "t_grid": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "score": [
+      0.9,
+      0.9,
+      0.0,
+      0.9,
+      0.9
+    ],
+    "parameters": {
+      "threshold": 0.5,
+      "delta": 0.1
+    }
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.EVENT.NO_BRACKET"
+    ],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 0,
+          "t_end": 1,
+          "t_exit_detected": 2,
+          "support_count": 2
+        },
+        {
+          "t_start": 3,
+          "t_end": 4,
+          "t_exit_detected": null,
+          "support_count": 2
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "negative"
+  ]
+}
