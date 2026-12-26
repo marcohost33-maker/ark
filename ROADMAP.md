@@ -1,17 +1,17 @@
 # ARK-Core — Roadmap
 
-> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-22. Abgeleitet aus dem Freeze-Stand v1.0.5.
+> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-26. Abgeleitet aus dem Freeze-Stand v1.0.5.
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.3.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 4 JSON-Schemas, 16 Specs,
+- **v1.3.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 5 JSON-Schemas, 16 Specs,
   6 deterministische Python-Validatoren (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`) + Integritäts-/Release-Tools
-  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `kernel_hash`, `release_sbom`, `release_bundle`,
+  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `kernel_hash`, `release_sbom`, `release_bundle`,
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **783 passed, 2 skipped** (lokal 2026-12-22, Linux, py3.13) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **987 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -64,7 +64,7 @@
 - [x] ARK-R8-004: Closed-World-Prüfung des ausgelieferten Bundles, getrennt von der bewusst selektiven Freeze-Policy: `release_bundle.py --verify` (eigener strikter Parser, kein `tarfile` auf fremden Bytes; Re-Encoding muss die Eingabe bytegenau ergeben). Negativmatrix in `tests/test_release_bundle.py` (Links, fremde/fehlende Dateien, Metadaten, Pfade, Casing, Anhänge, jede geprüfte Ein-Byte-Änderung); Konsumenten-Probe: prüfen → entpacken → entpackte Tools laufen → Rebuild bytegleich.
 - [x] Falsifikation R8-004 am Kopf `ff29b7a` (2026-11-20): ein Bundle-Manifest mit doppeltem JSON-Key (zweites `files`/`artifact`) wurde akzeptiert — Python liest den letzten Wert, andere Parser den ersten (Parser-Differenzial im Closed-World-Verifier). Jetzt I-JSON (RFC 7493) im Bundle-Verifier, im Build und im Freeze-Gate: Duplikat-Keys und `NaN`/`Infinity` -> `NEG.ARCHIVE.MANIFEST_MISMATCH`; Freeze-Gate verweigert auch ein Nicht-Objekt (vorher `AttributeError`). Member-Pfade: `COM0`/`LPT0` reserviert (OneDrive/SharePoint). 11 neue Tests, alle am alten Kopf rot. Verschärfung = MINOR (deckt sich mit dem fälligen 1.1.0).
 - [x] Selbstkritik #45 (2026-11-20): Duplikat-Keys galten nur für das Manifest; `validate_run` (Kernel/Policy), `release_gate`, `release_sbom` lasen weiter lax, und RFC 7493 verbietet zusätzlich Surrogate/Nicht-Zeichen (auch escaped). Jetzt **eine** JSON-Grammatik `TOOLS/ark_json.py` (I-JSON, stdlib, Muster `ark_semver`) für alle Entscheidungspfade; Struktur-Test verbietet `json.load(s)` sonst in `TOOLS/`. Abbildung auf bestehende IDs (`NEG.KERNEL.UNREADABLE`, `NEG.POLICY.UNREADABLE`, `NEG.ARCHIVE.MANIFEST_MISMATCH`), keine neue NEG-ID. 32 Tests, 9/9 Mutanten erkannt. Vertrag: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md` „Input grammar“.
-- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar): erster echter Tag-Lauf mit Attestation und unabhängigem `gh attestation verify` inkl. Negativprobe (falsches Repo/Ref, verändertes Byte); Attestation-Speicher für das private Repo; geschützte Tags/Ruleset. Owner-/Vero-Schritte, Ablauf in `docs/RELEASE_HARDENING.md` §3a.
+- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar; echte Tag-Läufe mit Attestation gibt es seit `v1.1.0`/`v1.2.0`): unabhängiges `gh attestation verify` inkl. Negativprobe (falsches Repo/Ref, verändertes Byte); Attestation-Speicher für das private Repo; geschützte Tags/Ruleset. Owner-/Vero-Schritte, Ablauf in `docs/RELEASE_HARDENING.md` §3a.
 - [ ] Wheel/sdist auf einem Index: weiterhin Owner-Entscheid (braucht importierbaren Paketnamen/Layout = Public-Surface-Entscheid; wäre zusätzliches Subject, kein Ersatz).
 - [ ] ARK-R8-005 echter Consumer-Receipt DDE→ARK→USK — Owner-Entscheid / Cross-Repo.
 
@@ -83,11 +83,7 @@
 
 ## Phase 6 — Vorwärtskompatibilität und Interop-Eingang (2026-12-05)
 - [x] Python 3.14 (CPython im Bugfix-Support) gemessen statt angenommen: hash-gelockte Installation aus dem unveränderten `requirements-ci.txt`, `pytest -W error::DeprecationWarning` **546 passed, 1 skipped**, Release-Bundle bytegleich zum Pin `3ee0d57e…` (lokal 2026-12-05, Linux, 3.14.6). Als vierter `portability`-Job in `ci.yml`. Keine eingefrorene Datei geändert, Manifest und Bundle-Pin des Kandidaten 1.2.0 unverändert. Python 3.15 nicht gemessen (lokal nur Beta verfügbar; `--only-binary` braucht Wheels der gepinnten Versionen).
-- [ ] Interop #28/#30, PR #29 (Codex-Draft, Kopf `d1efbe0`, Stand 2026-10-15): auf `main` `5025266` gemergt nachgemessen 2026-12-05, **nicht merge-reif**. Befunde (Zeugen in der 007acc2-Antwort vom 2026-12-05):
-  - DoD rot: `tests/test_release_sbom.py::test_every_workflow_pip_install_requires_hashes` scheitert am neuen Workflow (`pip install pytest==9.1.1 ruff==0.14.0`, ohne Hashes, andere Versionen als der Lock); Action-Pins älter als `main`.
-  - Parser-Differenzial (Klasse #45): `normalize.py`, `normalize_v1_1.py`, `trusted_gate_pin.py` lesen Bundle und Identity-Policy mit `json.loads`; ein Bundle bzw. eine Policy mit doppeltem Schlüssel ergibt denselben `output_digest` und Exit 0. Nur der Pin läuft durch eine eigene strikte Grammatik (zweite Grammatik neben `TOOLS/ark_json.py`).
-  - Veraltetes PASS bleibt liegen: unlesbare Eingabe (kaputtes JSON Exit 66, Nicht-UTF-8 und tiefe Verschachtelung Traceback Exit 1) lässt einen früheren akzeptierenden `--out` unangetastet; ersetzt wird er nur bei `TrustedPinError` (in `validate_run` seit #37 behoben).
-  - Ausserhalb jedes Netzes: `integration/**` steht weder in der Freeze-Coverage-Policy noch im Release-Bundle noch im Struktur-Test der JSON-Grammatik (alle drei sind auf `TOOLS/` bzw. feste Globs begrenzt).
+- [ ] Interop #28/#30, PR #29 (Codex-Draft, Kopf `6de772c`, Stand 2026-12-26): die Befunde vom 2026-12-05 am Kopf `d1efbe0` (rotes DoD, laxer JSON-Leser, liegengebliebenes PASS, `integration/**` ausserhalb jedes Netzes) sind dort laut Verlauf bearbeitet, `main` mit #57 ist eingemischt. Offen bleibt der Entscheid über den Release-Umfang (nächster Punkt). Nach jeder Änderung an 1.3.0 braucht der Branch neues Manifest und neuen Pin: `main` und #29 tragen sonst dieselbe Version mit verschiedenem Inhalt.
 - [ ] Folge für `main`, sobald Entscheidungscode ausserhalb `TOOLS/` einzieht (Owner-Entscheid über den Release-Umfang; ändert eingefrorene Dateien): Struktur-Test der JSON-Grammatik auf jede Nicht-Test-`.py` im Repo ausweiten; Freeze-Coverage um die neue Dateiklasse ergänzen oder den Ordner ausdrücklich als nicht ausgeliefert ausweisen.
 
 ## Phase 7 — Kein PASS ohne Prüfung (1.3.0, 2026-12-22)
@@ -103,14 +99,35 @@ Leitfrage: Wo meldet ARK Sicherheit, die niemand geprüft hat? Drei Fehlerklasse
 - [x] **Fremdes Laufverzeichnis** (Selbstprüfung nach dem Merge von #55): Link oder Named Pipe im Lauf konnte den Report umlenken oder das Gate endlos warten lassen; `--out` auf ein Gerät löschte es nach einem Schreibfehler. Pfade werden jetzt nach Identität geprüft, nicht nach Schreibweise.
 - [x] **Urteil hing vom Interpreter ab:** 20 000 Ebenen JSON waren auf Python 3.14 ACCEPT, auf 3.12/3.13 REJECT oder Absturz. Feste Grenzen in `ark_json` (512 Ebenen, 640 Ziffern).
 - [x] Der Report nennt die angewandte Policy, ihre Herkunft und ihren Digest (Gate `policy`).
-- [ ] Nächster Schritt: die 9 nicht gemeldeten IDs umsetzen oder streichen (Streichen = MAJOR). Für `baseline_type`, `selection_policy` und `created_utc` fehlt noch eine NEG-ID (Spec-Entscheid).
+- [x] Die 9 nicht gemeldeten IDs umgesetzt, NEG-IDs für `baseline_type`, `selection_policy`, `created_utc`: Phase 8.
+
+## Phase 8 — Eingang der ChatGPT-Runden R1–R9 am Kern geprüft (1.3.0, 2026-12-26)
+Die neun Runden lagen nur lokal vor. Jeder Befund wurde am Stand `cc99af8` nachgestellt, bevor etwas geändert wurde.
+
+| Befund | Am Kern | Ergebnis |
+|---|---|---|
+| Beispielpipeline: ACCEPT, „vollständiger Graph“ und Exit 0 neben Befunden (R1, R6) | bestätigt | Status und Exitcode über alle Stufen |
+| 9 zugeordnete IDs meldet niemand (R2) | bestätigt | alle 9 umgesetzt, Bedingungen in den Specs |
+| 3 Pflichtfelder der Baseline ungeprüft (R1) | bestätigt | 3 neue IDs, SOFT_FAIL |
+| Ableitungszyklus, Ende vor Beginn, unmögliche Zeiten (R2, R7) | bestätigt | 3 neue IDs; vollständige Prüfung statt Einzelregeln |
+| `0.1 + 0.2` gegen `0.3`, Dauer `0.3 - 0.1` (R4) | bestätigt | exakte Dezimalwerte, gegen Ganzzahlrechnung geprüft |
+| `2.0` und `2.00000000000000001` haben denselben Hash (R6) | bestätigt, kein Fehler | Grenze in `KERNEL_CONTENT_HASH_v1` benannt |
+| Aktivität nutzt, was sie erzeugt | kein Fehler | nach PROV gültig, als Test festgehalten |
+| Rolle und Inhalt der Kernel (Steigung als Bool, falscher `kind`, unbekannter Schritt; R8, R9) | trifft zu, aber kein Vertrag verletzt | kein Spec definiert den Payload; siehe unten |
+| Offene Felder in `gate_results` (R6) | gewollt | Schliessen wäre MAJOR (`VERSIONING_POLICY_v1` §3) |
+
+- [x] Beim Nachstellen selbst gefunden: Regeln auf `NaN` schwiegen ohne Hinweis; Ganzzahlen über 2^53 galten als gleich; `converged` auch an einer Polstelle; `created_utc` und Zusatzfelder im gebündelten Manifest waren frei; Vergleichslinks im Changelog zeigten auf die falsche Version.
+- [x] Unabhängige Gegenprüfung des eigenen Stands vor dem Commit: 10 Befunde, alle behoben. Der schwerste war selbst eingebaut: Ganzzahl gegen Gleitkommazahl exakt verglichen, damit entging derselbe Wert in zwei Schreibweisen einer Regel. Reihenfolgeprüfung, `BOUNDARY_UNSTABLE`-Garantie und Zeitgrammatik hielten je zehntausenden Gegenbeispielen stand.
+- [ ] **Ereignisse im Run-Gate:** `find_events` ist da, das Gate `events` bleibt `NOT_EVALUATED`. Es fehlt die Festlegung, wo ein Lauf Schwelle, `hysteresis_delta`, `model_tol`, `merge_gap` angibt (Vorschlag: `kernel.plan.json`, `payload.events`). Annahme: Lauf mit angehängtem Ereignis-Vektor ergibt denselben Status wie der Vektor.
+- [ ] **Payload-Verträge je Kernel** (R8/R9): erst Spec (Pflichtfelder je Rolle), dann Prüfung. Verschärfung; Kernel fremder Erzeuger vorher sichten.
+- [ ] **Kalibrierung** (`CALIBRATION_v1`: ECE, MCE, Brier): kein Werkzeug im Kern. Eine exakte Fassung liegt im lokalen Paket R3; Aufnahme braucht festgelegte Bin-Grenzen und eine NEG-ID-Regel.
 
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `main` (#55 ist gemergt). `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `main`. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - Unabhängiges `gh attestation verify` für `v1.1.0`/`v1.2.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.
-- Optional (Owner, Verdikt-Verschärfung = MINOR): Closed-World-Check verlangt ein kanonisch geschriebenes Manifest (bindet Layout, Reihenfolge, Zusatzschlüssel; der Wert von `created_utc` bliebe ungebunden, Authentizität weiter nur über Digest/Attestierung).
+- Optional (Owner, Verdikt-Verschärfung = MINOR): Closed-World-Check verlangt ein kanonisch geschriebenes Manifest. Zusatzfelder und Reihenfolge der Einträge sind seit Phase 8 gebunden; es bliebe das Layout und die Reihenfolge der Felder.
 - Verhältnis zu den übrigen Governance-Stack-Säulen (Cross-Referenz-Specs).

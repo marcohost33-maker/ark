@@ -1,0 +1,39 @@
+{
+  "name": "event_decimal_threshold",
+  "inputs": {
+    "t_grid": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "score": [
+      -0.2,
+      0.3,
+      0.3,
+      -0.2
+    ],
+    "parameters": {
+      "threshold": 0.1,
+      "delta": 0.2
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 1,
+          "t_end": 2,
+          "t_exit_detected": 3,
+          "support_count": 2
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "positive"
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "contradiction_unusable_metric_value",
+  "inputs": {
+    "rules": [
+      {
+        "rule_id": "R-LIMIT",
+        "when": {
+          "gt": [
+            "METRIC.error",
+            5
+          ]
+        },
+        "neg_id": "NEG.CONTRADICTION.REGRESSION",
+        "severity": "HARD_FAIL",
+        "summary": "error above its limit"
+      }
+    ],
+    "metrics": {
+      "METRIC.error": true
+    },
+    "baseline": {}
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.CONTRADICTION.TYPE_MISMATCH"
+    ]
+  },
+  "tags": [
+    "contradiction",
+    "negative"
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "name": "prov_invalid_time",
+  "inputs": {
+    "prov": {
+      "entities": [
+        {
+          "id": "entity:a",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        }
+      ],
+      "activities": [
+        {
+          "id": "activity:x",
+          "kind": "step",
+          "start_utc": "2026-02-30T10:00:00Z",
+          "end_utc": null,
+          "tool_version": null
+        }
+      ],
+      "agents": [
+        {
+          "id": "agent:ark",
+          "kind": "tool",
+          "name": "ARK",
+          "version": null
+        }
+      ],
+      "edges": [
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:a",
+          "dst": "activity:x"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:x",
+          "dst": "agent:ark"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.PROV.INVALID_TIME"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "negative"
+  ]
+}

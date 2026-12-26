@@ -16,14 +16,16 @@ else any WARNING / KNOWN_ISSUE / WAIVED_ISSUE -> `ACCEPT_WITH_NOTES`, else `ACCE
 ```python
 validate_run(run_dir: str, policy: dict | None = None,
              require_content_hash: bool = False,
-             expect_kernel_set: str | None = None) -> dict       # gate report
+             expect_kernel_set: str | None = None,
+             baseline_registry: dict | None = None) -> dict      # gate report
 ```
 CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
-[--require-content-hash] [--expect-kernel-set DIGEST]`
+[--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE]`
 (default output `DIR/reports/gate_report.json`, prints the path). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
-to the output path, #33), when the report or its path on stdout cannot be written, or when the
+to the output path, #33), when the baseline registry cannot be used (no report), when the report or its
+path on stdout cannot be written, or when the
 validator fails internally (e.g. a schema file is missing; traceback on stderr,
 no report). Exit 2 on a command-line usage error (argparse). A written report
 replaces any older one at that path. When no report is written, the CLI removes
@@ -41,7 +43,7 @@ elsewhere is written as it is; if that fails and it is a link, the older report 
 |---|---|
 | 0 | `ACCEPT` or `ACCEPT_WITH_NOTES` |
 | 1 | `REJECT` |
-| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), report or stdout not writable, internal failure (no report), or an argparse usage error |
+| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), baseline registry not usable (no report), report or stdout not writable, internal failure (no report), or an argparse usage error |
 | 3 | `REVIEW` |
 
 2 is argparse's own usage-error code, so every "the tool did not run cleanly"
@@ -88,6 +90,8 @@ object with `content_hash`, `version` (SemVer 2.0.0) and `payload`. The plan may
 pin the root-finding method as `payload.root.METHOD`; without `payload.root`
 the default is `brentq`, a present `root` must carry an allowlisted `METHOD`. It may select the
 baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_POLICY_v1.md`).
+`baseline_registry` is the parsed list of the baselines that count (`SCHEMAS/baseline_registry.schema.json`);
+`load_baseline_registry(path)` reads one. Both raise `RegistryError` (a `ValueError`) if it is not usable.
 `expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
 Policy: `policy=None` (no `--policy`) loads `run_dir/policy.json` if present, else `{}`; an
 explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
@@ -113,7 +117,8 @@ is therefore REJECTed by the report schema.
 | `NEG.KERNEL.HASH_MISMATCH` | `content_hash` claims the scheme `jcs-sha256`, but is malformed, differs from the recomputed value, or the kernel has no canonical form (`SPECS/KERNEL_CONTENT_HASH_v1.md`); always checked |
 | `NEG.KERNEL.HASH_UNVERIFIABLE` | only with `--require-content-hash`: `content_hash` is a value of another, undefined scheme. Without the flag the file is named under `not_verified` and on stderr |
 | `NEG.KERNEL.SET_MISMATCH` | only with `--expect-kernel-set`: names or contents of the kernel files are not the expected set, or the set has no digest |
-| `NEG.BASELINE.NOT_FOUND` / `INCOMPATIBLE_VERSION` / `INVALID_SCOPE` / `INVALID_METRIC_SNAPSHOT` | only if the plan selects a baseline, see `SPECS/BASELINE_POLICY_v1.md`; the last two are SOFT_FAIL |
+| `NEG.BASELINE.NOT_FOUND` / `INCOMPATIBLE_VERSION` / `INVALID_SCOPE` / `INVALID_METRIC_SNAPSHOT` / `INVALID_TYPE` / `INVALID_SELECTION_POLICY` / `INVALID_CREATED_UTC` | only if the plan selects a baseline, see `SPECS/BASELINE_POLICY_v1.md`; the `INVALID_*` IDs are SOFT_FAIL |
+| `NEG.BASELINE.MULTIPLE_MATCHES` / `REGISTRY_MISMATCH` | only with `--baseline-registry` and a selected baseline: the plan's choice is ambiguous in the registry (HARD_FAIL) / the baseline is not registered or differs in version or content hash (SOFT_FAIL) |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
 | `NEG.ROOT.UNKNOWN_METHOD` | `kernel.plan.json` pins a malformed or non-allowlisted root method |
 | `NEG.REPORT.SCHEMA_INVALID` | the report fails its own schema (forces `REJECT`) |
@@ -155,8 +160,9 @@ Input shape: `SCHEMAS/prov_min.schema.json` (`entities`, `activities`, `agents`,
 
 NEG IDs: `MISSING_CORE_NODE`, `MISSING_ID`, `DUPLICATE_ID`, `UNKNOWN_EDGE_TYPE`,
 `BROKEN_REF`, `MISSING_GENERATION_EDGE` (entity with != 1 `wasGeneratedBy`),
-`MISSING_ASSOCIATION_EDGE` (activity without `wasAssociatedWith`); all prefixed
-`NEG.PROV.` and mapped to WARNING.
+`MISSING_ASSOCIATION_EDGE` (activity without `wasAssociatedWith`), `DERIVATION_CYCLE`,
+`INVALID_TIME` (`start_utc`/`end_utc` that is no RFC 3339 date-time), `TIME_ORDER` (declared times that no order
+of the events can meet); all prefixed `NEG.PROV.` and mapped to WARNING. The run time is linear in the graph.
 
 ---
 
@@ -173,7 +179,8 @@ comparisons `gt ge lt le eq ne` take exactly two operands (`METRIC.*`,
 `baseline.METRIC.*` or a finite number — JSON booleans are not numbers);
 `all`/`any` take a list of expressions; `not` takes one expression. The **whole
 tree** is validated before evaluation, so validity never depends on metric
-values. A rule with issues is not evaluated.
+values. A rule with such an issue is not evaluated. A referenced value that is not a finite number is
+`NEG.CONTRADICTION.TYPE_MISMATCH`, and the rule is evaluated nevertheless.
 
 `RuleHit(rule_id, neg_id, severity, summary)` for every rule whose `when` is true.
 `RuleIssue(code, message, rule_id)` codes: `NEG.CONTRADICTION.INVALID_STRUCTURE`,
@@ -187,14 +194,22 @@ values. A rule with issues is not evaluated.
 ```python
 hysteresis_windows(t_grid, score, threshold, delta, min_support=2,
                    min_duration=0.0) -> list[EventWindow]
+find_events(t_grid, score, threshold, delta, min_support=2, min_duration=0.0,
+            merge_gap=0.0, model_tol=0.0) -> EventReport      # windows, findings, neg_ids
 ```
 FSM per `SPECS/HYSTERESIS_FSM_v1.md`: OUT -> IN at `s >= threshold + delta`,
 IN -> OUT at `s <= threshold - delta`. A window is kept if it has at least
 `min_support` samples and lasts at least `min_duration`.
 `EventWindow(t_start, t_end, t_enter_detected, t_exit_detected, confidence,
 reason, support_count)`; `t_exit_detected is None` for a window still open at
-the end of the grid. `ValueError` on length mismatch, `delta < 0` (or NaN),
-`min_support < 1`, or `min_duration < 0`.
+the end of the grid. `confidence` is `min(1, support_count / min_support)` and so always 1.0 for a returned
+window; it is no probability. The state before the first sample is taken as "no event". `ValueError` on length
+mismatch, a value that is not a finite number, times that do not strictly increase, a negative `delta`, `min_duration`, `merge_gap` or `model_tol`, or `min_support < 1`.
+Sums and durations are formed on the decimal values, so `0.1 + 0.2` is `0.3`.
+
+`find_events` returns the same windows and what they leave open (`SPECS/EVENT_FINDING_v1.md`), each as
+`EventFinding(neg_id, t, detail)`: `NEG.EVENT.NO_BRACKET`, `BOUNDARY_UNSTABLE`, `SHORT_WINDOW`,
+`HYSTERESIS_REQUIRED`, `MERGE_AMBIGUOUS`.
 
 ---
 
@@ -205,10 +220,11 @@ find_root_bracketed(g, bracket, method="brentq", xtol=1e-10, rtol=1e-8,
                     maxiter=100) -> RootResult
 ```
 Methods: `bisect`, `brentq`, `brenth`, `ridder`, `toms748` (SciPy `root_scalar`).
-Solver failures never raise: `RootResult(root, converged, iterations, method, message)` with
+Solver failures never raise: `RootResult(root, converged, iterations, method, message, residual)` with
 `converged=False` for an unknown or non-string method (#35), a bracket without sign change, or a
 solver exception. An exact zero at an endpoint returns that endpoint. Exceptions
-raised by `g` itself at the bracket endpoints propagate to the caller.
+raised by `g` itself at the bracket endpoints propagate to the caller. `residual` is `g(root)`, `None` without
+a root: `converged` speaks about the bracket, and a pole has a sign change as well.
 
 ---
 
@@ -216,8 +232,9 @@ raised by `g` itself at the bracket endpoints propagate to the caller.
 
 CLI: `python TOOLS/freeze_manifest.py [--manifest PATH] [--regenerate] [--add PATH ...]`.
 Without flags it verifies every pinned file (SHA-256 + byte length) and the
-coverage policy; exit code non-zero on drift or an unpinned required file
-(`NEG.ARCHIVE.UNPINNED_REQUIRED_FILE`). See `docs/FREEZE_COVERAGE_POLICY.md`.
+coverage policy; exit code non-zero on drift, an unpinned required file
+(`NEG.ARCHIVE.UNPINNED_REQUIRED_FILE`), or a manifest with undefined members, without a freeze time
+(`NEG.ARCHIVE.SCHEMA_FAIL`) or with unordered entries (`NEG.ARCHIVE.SCHEMATRON_FAIL`). See `docs/FREEZE_COVERAGE_POLICY.md`.
 
 ---
 
@@ -256,6 +273,14 @@ load_path(path: str) -> Any      # UTF-8 file -> loads()
 Refused: duplicate object member names (after escape processing), `NaN`/`Infinity`/`-Infinity`,
 surrogate and noncharacter code points in names or strings. Every tool that decides on JSON uses it;
 contract: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md` "Input grammar".
+
+## `ark_time` — the one date-time grammar (RFC 3339)
+
+```python
+instant(text: str) -> tuple[int, str]   # orders exactly; raises ValueError
+```
+Whole seconds since 0001-01-01T00:00:00Z and the digits of the fraction. Accepted form:
+`SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`.
 
 ## `kernel_hash` — verifiable `content_hash` (RFC 8785)
 

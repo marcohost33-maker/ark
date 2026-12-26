@@ -1,0 +1,54 @@
+{
+  "name": "prov_end_before_start",
+  "inputs": {
+    "prov": {
+      "entities": [
+        {
+          "id": "entity:a",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        }
+      ],
+      "activities": [
+        {
+          "id": "activity:x",
+          "kind": "step",
+          "start_utc": "2026-12-26T10:00:00Z",
+          "end_utc": "2026-12-26T09:00:00Z",
+          "tool_version": null
+        }
+      ],
+      "agents": [
+        {
+          "id": "agent:ark",
+          "kind": "tool",
+          "name": "ARK",
+          "version": null
+        }
+      ],
+      "edges": [
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:a",
+          "dst": "activity:x"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:x",
+          "dst": "agent:ark"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.PROV.TIME_ORDER"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "negative"
+  ]
+}

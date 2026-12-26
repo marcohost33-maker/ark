@@ -10,7 +10,7 @@ Reports must be self-validated against JSON Schema before a run is considered fi
 
 CLI exit codes (validate_run):
 - Default: 0 whenever a report was written, whatever its status; 1 when the policy cannot
-  be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the report
+  be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the baseline registry cannot be used (no report), the report
   or its path on stdout cannot be written, or the validator fails internally (no report); 2 on a command-line
   usage error.
 - Whenever no report is written, an older report at the output path is removed where the
@@ -27,7 +27,7 @@ CLI exit codes (validate_run):
 - Opt-in `--strict-exit` (issue #37): the exit code carries the verdict.
   - 0 = ACCEPT or ACCEPT_WITH_NOTES
   - 1 = REJECT
-  - 2 = tool error: policy not established (report still written, fail-closed), report or
+  - 2 = tool error: policy not established (report still written, fail-closed), baseline registry not usable (no report), report or
     stdout not writable, internal failure (no report), or a command-line usage error (argparse's own code)
   - 3 = REVIEW
 - Any status outside the gate_report status enum maps to 1 (fail-closed).
@@ -41,7 +41,7 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 | `gate` | Catalog step |
 |---|---|
 | `policy` | 7, the policy that severity mapping applied |
-| `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline` | 1 validate kernels |
+| `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline`, `baseline.registry` | 1 validate kernels |
 | `report.schema` | 9 self-schema validation |
 | `registry.contracts`, `events`, `metrics`, `contradictions`, `provenance` | 2-6, performed by other tools |
 
@@ -52,7 +52,8 @@ API argument; `run`: `policy.json` in the run directory, written by its producer
 reader can tell whose waivers led to `ACCEPT_WITH_NOTES`; `kernel.structure` adds `files`,
 `kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names), `kernel.files`
 adds `ignored` (entries of `kernels/` that are no kernel files and were not opened), `kernel.set` adds
-`digest` (string or `null`). In file names and `run_id`, code points that
+`digest` (string or `null`), `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
+`null`). In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
 | `result` | Meaning |
@@ -61,7 +62,7 @@ I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) ar
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
 | `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no policy) |
-| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`: the caller expects nothing) or it is another tool's step |
+| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set` and `baseline.registry`: the caller supplies nothing) or it is another tool's step |
 
 - The union of all `neg_ids` equals the findings of the report.
 - `ACCEPT` says nothing about a gate that is not `PASS`. A consumer that relies on a step requires

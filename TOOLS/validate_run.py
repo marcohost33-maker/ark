@@ -17,7 +17,6 @@ policy is ``{}`` and classification is identical to the pre-hardening tool.
 """
 import json
 import os
-import re
 from datetime import datetime, timezone
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
@@ -25,6 +24,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 # Official SemVer 2.0.0 regex, ASCII-only and anchored with \Z: one grammar for the
 # kernel check here and the release gate (TOOLS/ark_semver.py, ARK-EQ-01/02).
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
+import ark_time  # the one date-time grammar (RFC 3339)
 import contradiction_rules
 import kernel_hash
 from ark_semver import SEMVER_RE
@@ -62,20 +62,20 @@ NOT_VERIFIED = "NOT_VERIFIED"
 NOT_APPLICABLE = "NOT_APPLICABLE"
 NOT_EVALUATED = "NOT_EVALUATED"
 RUN_GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
-             "plan.baseline", "report.schema")
+             "plan.baseline", "baseline.registry", "report.schema")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
 FOREIGN_GATES = ("registry.contracts", "events", "metrics", "contradictions", "provenance")
 
-# RFC 3339 section 5.6 ``date-time``. ``datetime.fromisoformat`` alone accepts other ISO 8601
-# forms (basic format, week dates, no minutes, ``+0000``), and its set grows with the Python version.
-_RFC3339_RE = re.compile(
-    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt]([01][0-9]|2[0-3]):[0-5][0-9]:[0-9]{2}(\.[0-9]+)?"
-    r"([Zz]|[+-]([01][0-9]|2[0-3]):[0-5][0-9])\Z"
-)
+# BASELINE_POLICY_v1, "Required fields".
+BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
 
 
 class PolicyError(ValueError):
     """Raised when a policy document is structurally invalid (fail-closed)."""
+
+
+class RegistryError(ValueError):
+    """Raised when the caller's baseline registry cannot be used. Never a skipped check."""
 
 
 def utc_now():
@@ -93,19 +93,9 @@ def read_json(path):
 
 
 def _check_date_time(value):
-    """RFC 3339 date-time check (timezone required). Raises ValueError if invalid.
-
-    The grammar decides the form, ``fromisoformat`` the calendar (no 30 February). A leap
-    second (``:60``), which RFC 3339 allows, stays refused: ``datetime`` cannot represent it.
-    """
-    if not isinstance(value, str):
-        return True  # non-strings are rejected by the schema's `type` keyword
-    if not _RFC3339_RE.match(value):
-        raise ValueError("not an RFC 3339 date-time (YYYY-MM-DDThh:mm:ss[.f](Z|+hh:mm))")
-    text = value[:-1] + "+00:00" if value.endswith(("Z", "z")) else value
-    parsed = datetime.fromisoformat(text)  # raises ValueError on malformed input
-    if parsed.tzinfo is None:
-        raise ValueError("date-time requires an explicit timezone offset")
+    """RFC 3339 date-time check (``ark_time``). Raises ValueError if invalid."""
+    if isinstance(value, str):  # non-strings are rejected by the schema's `type` keyword
+        ark_time.instant(value)
     return True
 
 
@@ -245,17 +235,24 @@ def _is_metric_snapshot(value):
         for name, number in value.items())
 
 
+def _baseline_pin(plan):
+    """The plan's payload if it selects a baseline, else ``None``."""
+    pin = plan.get("payload") if isinstance(plan, dict) else None
+    return pin if isinstance(pin, dict) and ("baseline_id" in pin or "baseline_version" in pin) else None
+
+
 def check_baseline(plan, baseline):
     """``(selected, neg_ids)`` of the baseline pinned in ``kernel.plan.json`` (BASELINE_POLICY_v1).
 
-    Only a plan that names ``payload.baseline_id`` selects one ("no implicit baseline selection");
-    ``baseline`` is the parsed ``kernel.baseline.json`` or ``None``.
+    Only a plan that names ``payload.baseline_id`` selects one ("no implicit baseline selection").
+    A plan that fixes only ``baseline_version`` wants one and does not say which: a selection that
+    finds nothing. ``baseline`` is the parsed ``kernel.baseline.json`` or ``None``.
     """
-    pin = plan.get("payload") if isinstance(plan, dict) else None
-    if not isinstance(pin, dict) or "baseline_id" not in pin:
+    pin = _baseline_pin(plan)
+    if pin is None:
         return False, []
     found = baseline.get("payload") if isinstance(baseline, dict) else None
-    wanted = pin["baseline_id"]
+    wanted = pin.get("baseline_id")
     if not isinstance(wanted, str) or not wanted or not isinstance(found, dict) or found.get("baseline_id") != wanted:
         return True, ["NEG.BASELINE.NOT_FOUND"]
     neg = []
@@ -266,7 +263,56 @@ def check_baseline(plan, baseline):
         neg.append("NEG.BASELINE.INVALID_SCOPE")
     if not _is_metric_snapshot(found.get("metric_snapshot")):
         neg.append("NEG.BASELINE.INVALID_METRIC_SNAPSHOT")
+    if found.get("baseline_type") not in BASELINE_TYPES:
+        neg.append("NEG.BASELINE.INVALID_TYPE")
+    if not found.get("selection_policy"):
+        neg.append("NEG.BASELINE.INVALID_SELECTION_POLICY")
+    try:
+        ark_time.instant(found.get("created_utc"))
+    except ValueError:
+        neg.append("NEG.BASELINE.INVALID_CREATED_UTC")
     return True, neg
+
+
+def check_baseline_registry(plan, baseline, recomputed, registry):
+    """NEG IDs of the selected baseline against the caller's ``registry`` (BASELINE_POLICY_v1).
+
+    ``recomputed`` is the content hash of ``kernel.baseline.json``, computed here and not its own
+    claim. An id with several registered versions and a plan that fixes none is ambiguous: the tool
+    does not choose, not even the version that happens to lie in the run.
+    """
+    pin = _baseline_pin(plan)
+    matches = [entry for entry in registry["baselines"]
+               if entry["baseline_id"] == pin.get("baseline_id")
+               and entry["baseline_version"] == pin.get("baseline_version", entry["baseline_version"])]
+    if len(matches) > 1:
+        return ["NEG.BASELINE.MULTIPLE_MATCHES"]
+    found = baseline.get("payload") if isinstance(baseline, dict) else None
+    version = found.get("baseline_version") if isinstance(found, dict) else None
+    if not matches or (matches[0]["baseline_version"], matches[0]["content_hash"]) != (version, recomputed):
+        return ["NEG.BASELINE.REGISTRY_MISMATCH"]
+    return []
+
+
+def validate_baseline_registry(registry):
+    """Validate a parsed registry document; raise ``RegistryError`` on any malformed shape."""
+    try:
+        validate_json_against_schema(
+            registry, os.path.join(os.path.dirname(__file__), "..", "SCHEMAS", "baseline_registry.schema.json"))
+    except ValidationError as exc:
+        raise RegistryError(f"baseline registry: {exc.message}")
+    except (ValueError, RecursionError) as exc:  # a value the validator cannot even print, API only
+        raise RegistryError(f"baseline registry: {exc}")
+    return registry
+
+
+def load_baseline_registry(path):
+    """Load + validate a baseline registry file. Raises ``RegistryError``."""
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise RegistryError(f"baseline registry unreadable ({path}): {type(exc).__name__}: {exc}")
+    return validate_baseline_registry(doc)
 
 
 REQUIRED_KERNEL_FILES = (
@@ -380,6 +426,14 @@ def _recompute(obj):
         return None
 
 
+def _document_digest(document):
+    """Digest of a caller's document, ``None`` for a string that no JSON file, only a dict of an API caller can hold."""
+    try:
+        return kernel_hash.digest(document)
+    except kernel_hash.CanonicalizationError:
+        return None
+
+
 def _set_digest(hashes):
     """Digest over ``{file name: content hash}``, ``None`` if a kernel has no hash or there is none."""
     if not hashes or None in hashes.values():
@@ -402,6 +456,7 @@ def _gate_members(name):
         "kernel.structure": {"files": []},
         "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
         "kernel.set": {"digest": None},
+        "baseline.registry": {"digest": None},
     }.get(name, {})
 
 
@@ -431,7 +486,7 @@ def _run_id(run_dir, _path=os.path):
     return kernel_hash.printable(_path.basename(_path.normpath(raw)))
 
 
-def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None):
+def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -439,9 +494,14 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
 
     ``require_content_hash`` turns a ``content_hash`` that cannot be verified into a REJECT. It is
     a parameter of the caller, not a policy key: the producer of the run writes ``policy.json``.
+
+    ``baseline_registry`` is the caller's parsed list of the baselines that count
+    (``SCHEMAS/baseline_registry.schema.json``). ``RegistryError`` if it is malformed.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
+    if baseline_registry is not None:
+        validate_baseline_registry(baseline_registry)
     policy, policy_source = _resolve_policy(run_dir, policy)
     known_issue_ids = policy.get("known_issues", [])
     waived_issue_ids = policy.get("waivers", [])
@@ -473,10 +533,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         else:  # KNOWN_ISSUE / WAIVED_ISSUE
             known_issues.append(neg_id)
 
-    try:
-        policy_digest = None if policy_source == "none" else kernel_hash.digest(policy)
-    except kernel_hash.CanonicalizationError:  # only a dict from an API caller can hold such a string
-        policy_digest = None
+    policy_digest = None if policy_source == "none" else _document_digest(policy)
     gate_results.append(_gate(
         "policy", NOT_APPLICABLE if policy_source == "none" else PASS, source=policy_source, digest=policy_digest))
 
@@ -535,7 +592,10 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     digest = _set_digest(hashes)
     set_negs = [] if expect_kernel_set in (None, digest) else ["NEG.KERNEL.SET_MISMATCH"]
     baseline_selected, baseline_negs = check_baseline(plan, baseline)
-    for neg in set_negs + baseline_negs:
+    registry_negs = []
+    if baseline_registry is not None and baseline_selected:
+        registry_negs = check_baseline_registry(plan, baseline, hashes.get("kernel.baseline.json"), baseline_registry)
+    for neg in set_negs + baseline_negs + registry_negs:
         route(neg)
 
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
@@ -560,6 +620,11 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "plan.baseline",
         FAIL if baseline_negs else PASS if baseline_selected else NOT_APPLICABLE if plan_known
         else NOT_EVALUATED, baseline_negs))
+    gate_results.append(_gate(
+        "baseline.registry",
+        NOT_EVALUATED if baseline_registry is None or not plan_known else FAIL if registry_negs
+        else PASS if baseline_selected else NOT_APPLICABLE, registry_negs,
+        digest=None if baseline_registry is None else _document_digest(baseline_registry)))
     gate_results.append(_gate("report.schema", PASS))
     gate_results.extend(_foreign_gates())
 
@@ -783,6 +848,13 @@ def main(argv=None):
         help="REJECT unless the kernels (names and contents) are exactly the set with this digest, "
         "taken from outside the run (TOOLS/kernel_hash.py --set DIR).",
     )
+    ap.add_argument(
+        "--baseline-registry",
+        metavar="FILE",
+        default=None,
+        help="Check the selected baseline against this list of registered baselines (id, version, content hash), "
+        "taken from outside the run.",
+    )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -792,14 +864,19 @@ def main(argv=None):
     rc = 0
     try:
         try:
+            registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry)
             loaded_policy = load_policy(args.policy) if args.policy is not None else None
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
-                                  expect_kernel_set=args.expect_kernel_set)
+                                  expect_kernel_set=args.expect_kernel_set, baseline_registry=registry)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")
             rc = tool_error
+    except RegistryError as exc:  # the caller's file, not the run: no verdict, and no older one either
+        complain(f"validate_run: no report written: {exc}")
+        _discard_stale_report(args.run, out)
+        return tool_error
     except Exception:  # noqa: BLE001 - a crash is a tool error, never a verdict
         # Without this an uncaught exception exits 1 (= REJECT under
         # --strict-exit) and leaves an older report -- possibly ACCEPT -- in place.

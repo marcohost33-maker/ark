@@ -1,0 +1,39 @@
+{
+  "name": "baseline_changed_in_place",
+  "inputs": {
+    "kernel_plan": {
+      "baseline_id": "BASE_1"
+    },
+    "kernel_baseline": {
+      "baseline_id": "BASE_1",
+      "baseline_type": "release",
+      "baseline_scope": "example",
+      "baseline_version": "1.0.0",
+      "metric_snapshot": {
+        "METRIC.x": 1.5
+      },
+      "selection_policy": "pinned",
+      "created_utc": "2026-12-22T10:10:10Z"
+    },
+    "baseline_registry": {
+      "type": "ark.baseline_registry.v1",
+      "baselines": [
+        {
+          "baseline_id": "BASE_1",
+          "baseline_version": "1.0.0",
+          "content_hash": "jcs-sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.BASELINE.REGISTRY_MISMATCH"
+    ]
+  },
+  "tags": [
+    "baseline",
+    "negative"
+  ]
+}

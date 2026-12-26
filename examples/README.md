@@ -23,12 +23,16 @@ validate_run  ->  provenance validation  ->  report / evidence profile
 # One-shot orchestrator (validate_run -> provenance -> evidence profile):
 python examples/run_pipeline.py --run examples/minimal_run
 
-# ...which is equivalent to the individual stages:
+# The first stage alone:
 python TOOLS/validate_run.py --run examples/minimal_run \
     --out examples/minimal_run/reports/gate_report.json
 ```
 
 On Windows use `py` instead of `python`.
+
+The orchestrator reports one status for all stages, the worst one: the gate itself says `NOT_EVALUATED` about
+provenance. Its exit code follows `validate_run --strict-exit` (0 `ACCEPT`/`ACCEPT_WITH_NOTES`, 1 `REJECT`,
+3 `REVIEW`, 2 a stage could not run and no artifact is left).
 
 ### Expected output
 
