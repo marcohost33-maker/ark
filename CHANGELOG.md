@@ -13,7 +13,7 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 ## [1.3.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, three new flags, one new tool, one new
-schema, filled `gate_results`, tightened checks, two verdict-loosenings. No existing schema or default changed; exit
+schema, filled `gate_results`, tightened checks, three verdict-loosenings. No existing schema or default changed; exit
 codes changed only for output that cannot be written, a linked report directory and an unusable `--policy` or
 `policy.json`.
 
@@ -23,8 +23,11 @@ codes changed only for output that cannot be written, a linked report directory 
   Affected IDs: the `neg_id` of such a rule. In the other direction `gt`, `lt` and `ne` now fire where they stayed
   silent. An integer and a double are compared as doubles, as before. The run gate does not evaluate rules.
 - `event_hysteresis`: windows that existed only through binary rounding are gone. With `threshold=0.3, delta=0.1` a
-  score of `0.2` kept the state, because `0.3 - 0.1` was `0.19999999999999998`. The tool reports windows, not NEG IDs; a
-  caller that rejects on a window accepts such an input now.
+  score of `0.2` kept the state, because `0.3 - 0.1` was `0.19999999999999998`; the other way round, a time computed
+  as `7 * 0.1` states `0.7000000000000001`, and a window from there to `1.1` is now shorter than `min_duration=0.4`.
+  The tool reports windows, not NEG IDs; a caller that rejects on a window accepts such an input now.
+- `contradiction_rules`: a `Decimal`, a `Fraction` or a real number of NumPy as a literal of a rule is evaluated. It was
+  `NEG.CONTRADICTION.TYPE_MISMATCH`. Python callers only: no JSON file can hold one.
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.

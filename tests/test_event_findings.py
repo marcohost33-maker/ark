@@ -231,6 +231,17 @@ def test_a_number_outside_the_range_of_a_double_is_refused_at_once(value):
         eh.hysteresis_windows([0, 1], [value, 0], 0.5, 0.1)
 
 
+@pytest.mark.parametrize("unit", ["s", "ns", "ps", "M"])
+@pytest.mark.parametrize("place", ["t_grid", "score", "threshold", "delta", "min_duration", "model_tol", "merge_gap"])
+def test_a_duration_with_a_unit_is_refused_as_no_number(place, unit):
+    """NumPy registers timedelta64 as an integer: "s" raised a TypeError, "ns" and "ps" were read as the same bare count."""
+    np = pytest.importorskip("numpy")
+    args = {"t_grid": [0, 1, 2], "score": [1, 1, 0], "threshold": 0.5, "delta": 0.1}
+    args[place] = [np.timedelta64(i, unit) for i in range(3)] if place in ("t_grid", "score") else np.timedelta64(0, unit)
+    with pytest.raises(ValueError, match="is not a finite number"):
+        eh.find_events(**args)
+
+
 def test_library_numbers_at_the_edge_of_their_format():
     np = pytest.importorskip("numpy")
     big = np.array([2**62, 2**62, 0], dtype=np.int64)  # times a denominator of 2 this leaves 64 bits

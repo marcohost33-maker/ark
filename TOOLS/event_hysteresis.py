@@ -67,9 +67,11 @@ def _exact(value: Any, name: str) -> Fraction:
     # The abstract types: an integer of a numeric library is exact too, its boolean is no number.
     if isinstance(value, bool) or not isinstance(value, numbers.Number):
         raise ValueError(f"{name} is not a finite number")
-    if isinstance(value, numbers.Rational):  # integers too; int(), because those of a library can overflow
-        return Fraction(int(value.numerator), int(value.denominator))
     try:
+        if isinstance(value, numbers.Integral):  # by its index: a NumPy timedelta64 is registered here, but has a unit
+            return Fraction(value.__index__())
+        if isinstance(value, numbers.Rational):  # int(), because the integers of a library can overflow
+            return Fraction(int(value.numerator), int(value.denominator))
         number = float(value)
         if not math.isfinite(number):
             raise ValueError

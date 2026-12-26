@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-26T19:37:47.091768+00:00",
+  "created_utc": "2026-12-26T20:25:21.768406+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "4e046b1b0fb276fb17edd87fa7f7520e4c1a2eeb71aac8fdb787c8f5444cb53d",
-      "bytes": 21937
+      "sha256": "9235b54af6af6fb7034b3ccaf3e3340971f7299224bf4d2784b97fc1b20625e8",
+      "bytes": 22299
     },
     {
       "path": "LICENSE",
@@ -124,8 +124,8 @@
     },
     {
       "path": "SPECS/VERSIONING_POLICY_v1.md",
-      "sha256": "e8c438f00f76bc970e1b18a58789960b498f193716804ffe66faf15c7ad40e54",
-      "bytes": 8544
+      "sha256": "d24d45b51d5658deb445008348903f0c62304a27ffdb1f0a0fb84b639a5c89ec",
+      "bytes": 8546
     },
     {
       "path": "TESTVECTORS/baseline/baseline_changed_in_place.json",
@@ -334,13 +334,13 @@
     },
     {
       "path": "TOOLS/contradiction_rules.py",
-      "sha256": "2382fd98207ffac10633f68f4b87211268c1b4a9cf04e3a83b1dec6135206ab7",
-      "bytes": 9113
+      "sha256": "a8a961617939810c0a6873dcfcaa4eda1b2e32e4e11833c71834dc58cfdde849",
+      "bytes": 9226
     },
     {
       "path": "TOOLS/event_hysteresis.py",
-      "sha256": "72eddb08a021e5cbf285f9c65fbd5293cad01014aaf48608b42c8bbbfece453c",
-      "bytes": 8664
+      "sha256": "e8d7e44773e42dd6042e88fb39217ac0d09c4f595dec1abbb9a7d13058e360e8",
+      "bytes": 8832
     },
     {
       "path": "TOOLS/freeze_manifest.py",
@@ -504,8 +504,8 @@
     },
     {
       "path": "tests/test_event_findings.py",
-      "sha256": "a3279a020141c3c4f5ef3596e634f82ac386a3f821ba59bc9ca9b4569fe4052e",
-      "bytes": 12945
+      "sha256": "433fb38bd3be2cc89875569dddd5d7504e59ef646695441be54d594ce98ca363",
+      "bytes": 13663
     },
     {
       "path": "tests/test_example_minimal_run.py",
@@ -579,8 +579,8 @@
     },
     {
       "path": "tests/test_tool_behaviors.py",
-      "sha256": "f09001e762a05a89057aa78aab568cf061d719763c6aacfcd347db87a45cf68d",
-      "bytes": 12099
+      "sha256": "18e165f6e9533067080ced6d913c1b06ee2e548fae2b4425d82a20038de3b123",
+      "bytes": 13874
     },
     {
       "path": "tests/test_tools_smoke.py",

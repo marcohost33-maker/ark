@@ -2,6 +2,7 @@ from __future__ import annotations
 import math
 import numbers
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Dict, List, Tuple
 
 ALLOWED_SEVERITIES = {"HARD_FAIL", "SOFT_FAIL", "WARNING"}
@@ -56,9 +57,10 @@ def _validate_expr_shape(expr: Any, rule_id: str|None, issues: List[RuleIssue]) 
         _validate_expr_shape(value, rule_id, issues)
 
 def _is_numeric_literal(x: Any) -> bool:
-    # bool is an int subclass in Python, but JSON true/false are not numbers. Number is the
-    # abstract type, so a value of a numeric library counts like the int or float it stands for.
-    if isinstance(x, bool) or not isinstance(x, numbers.Number):
+    # bool is an int subclass in Python, but JSON true/false are not numbers. Real is the abstract
+    # type, so a value of a numeric library counts like the int or float it stands for. Not Number:
+    # float() of a NumPy complex number drops the imaginary part.
+    if isinstance(x, bool) or not isinstance(x, (numbers.Real, Decimal)):
         return False
     try:
         # JSON integers are unbounded; one beyond double range is not comparable.

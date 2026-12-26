@@ -15,6 +15,8 @@ import math
 import os
 import subprocess
 import sys
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -235,6 +237,32 @@ def test_numbers_of_a_numeric_library_are_numbers():
         assert _hits({"eq": ["METRIC.n", 7]}, {"METRIC.n": value}) == (True, [])
     assert _hits({"gt": ["METRIC.n", 2**53]}, {"METRIC.n": np.int64(2**53 + 1)}) == (True, [])
     assert _hits({"eq": ["METRIC.n", 1]}, {"METRIC.n": np.bool_(True)}) == (True, UNUSABLE)
+
+
+@pytest.mark.parametrize("kind", ["complex64", "complex128", "clongdouble"])
+def test_a_complex_number_is_no_number_of_a_rule(kind):
+    """float() of a NumPy complex number drops the imaginary part: 5+3j was compared as 5."""
+    np = pytest.importorskip("numpy")
+    for value in (getattr(np, kind)(5 + 3j), getattr(np, kind)(5)):
+        assert _hits({"eq": ["METRIC.n", value]}, {"METRIC.n": 5}) == (False, UNUSABLE)
+        assert not contradiction_rules._is_numeric_literal(value)
+
+
+def test_the_release_notes_name_what_a_rule_literal_and_a_window_may_do_now():
+    """VERSIONING_POLICY_v1 section 3.1: an input that failed before and passes now is named with its NEG ID."""
+    np = pytest.importorskip("numpy")
+    for literal in (Decimal("0.5"), Fraction(1, 2), np.float32(0.5)):
+        assert _hits({"gt": ["METRIC.n", literal]}, {"METRIC.n": 1}) == (True, [])
+        assert _hits({"lt": ["METRIC.n", literal]}, {"METRIC.n": 1}) == (False, [])
+    times = [7 * 0.1, 0.8, 0.9, 1.0, 1.1]
+    assert times[-1] - times[0] >= 0.4  # in binary; the numbers as stated are less apart
+    assert event_hysteresis.hysteresis_windows(times, [1] * 5, 0.5, 0.1, min_duration=0.4) == []
+    notes = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## [1.3.0]")[1].split("\n## [")[0]
+    loosening = notes.split("**Verdict-loosening**")[1].split("**Verdict-tightening**")[0]
+    literals = [entry for entry in loosening.split("\n- ") if "literal of a rule" in entry]
+    assert len(literals) == 1 and all(name in literals[0] for name in ("`Decimal`", "`Fraction`", "NumPy", *UNUSABLE))
+    assert repr(times[0]) in loosening
+    assert loosening.count("\n- ") == 3 and "three verdict-loosenings" in notes
 
 
 def test_the_order_of_issues_does_not_depend_on_the_hash_seed():
