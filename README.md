@@ -4,23 +4,23 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.3.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 1054 passed, 2 skipped (verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.4.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). CI grün — `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` 1147 passed, 2 skipped (verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
-- `SCHEMAS/` — 5 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector, baseline_registry).
+- `SCHEMAS/` — 6 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector, baseline_registry, calibration_report).
 - `SPECS/` — 16 Spezifikationen (Archive-Conformance, Baseline-Policy, Hysteresis-FSM, Provenance-Minimal,
   Contradiction-Rules-DSL, Reporting-Policy, Strict-JSON-Schema-Hardening, …).
 - `docs/API.md` — Ein-/Ausgabe-Verträge aller Tools.
-- `TOOLS/` — 6 deterministische Python-Validatoren: `validate_run`, `provenance_validate`,
-  `event_hysteresis`, `severity_mapping`, `root_finding`, `contradiction_rules`;
+- `TOOLS/` — 7 deterministische Python-Werkzeuge: `validate_run`, `provenance_validate`,
+  `event_hysteresis`, `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`;
   plus `freeze_manifest` (Integritäts-Tool, NG-002-Gate), `release_gate` + `ark_semver` (Tag-/SemVer-Gate),
   `kernel_hash` (prüfbarer `content_hash` je Kernel, RFC 8785 + SHA-256),
-  `ark_json` (eine JSON-Grammatik, I-JSON/RFC 7493), `ark_time` (eine Zeit-Grammatik, RFC 3339), `release_sbom` (Runtime- + Build-SBOM, ARK-R8-002),
+  `ark_json` (eine JSON-Grammatik, I-JSON/RFC 7493), `ark_time` (eine Zeit-Grammatik, RFC 3339), `ark_number` (exakter Wert einer Zahl), `release_sbom` (Runtime- + Build-SBOM, ARK-R8-002),
   `release_bundle` (Release-Bundle = attestiertes Software-Subject, Closed-World-Verifier, ARK-R8-001) und
   `version_bump` (Release-Ablauf VERSIONING_POLICY §5 als ein Befehl).
 - `requirements-runtime.txt` / `requirements-ci.txt` — Hash-Locks (sha256 je Artefakt), erzeugt aus
   `requirements-*.in`; installiert nur mit `--require-hashes` (Ablauf: `docs/RELEASE_HARDENING.md` §4).
-- `TESTVECTORS/` — Testfälle je Werkzeug (baseline, contradiction, event, exit, kernel_hash, provenance, report, severity).
+- `TESTVECTORS/` — Testfälle je Werkzeug (baseline, calibration, contradiction, event, exit, kernel_hash, provenance, report, run_events, severity).
 - `artifacts/FREEZE_MANIFEST_v<VERSION>.json` — SHA-256 je Datei (Integritäts-Anker); Manifeste früherer
   Versionen bleiben als historischer Datensatz liegen.
 - `artifacts/RELEASE_BUNDLE_v<VERSION>.sha256` — gepinnter SHA-256 des Release-Bundles

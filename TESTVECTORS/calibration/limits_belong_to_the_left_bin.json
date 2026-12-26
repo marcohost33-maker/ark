@@ -1,0 +1,59 @@
+{
+  "name": "calibration_limits_belong_to_the_left_bin",
+  "inputs": {
+    "p": [
+      0,
+      0.3,
+      0.31,
+      1
+    ],
+    "y": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "bins": 10,
+    "strategy": "uniform"
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "curve": [
+        {
+          "bin": 1,
+          "count": 1,
+          "positive": 0
+        },
+        {
+          "bin": 3,
+          "count": 1,
+          "positive": 1
+        },
+        {
+          "bin": 4,
+          "count": 1,
+          "positive": 0
+        },
+        {
+          "bin": 10,
+          "count": 1,
+          "positive": 1
+        }
+      ]
+    },
+    "metrics": {
+      "METRIC.ece_uniform_10": 0.2525,
+      "METRIC.mce_uniform_10": 0.7,
+      "METRIC.brier": 0.146525,
+      "METRIC.brier_mcb": 0.02152499999999999,
+      "METRIC.brier_dsc": 0.125,
+      "METRIC.brier_unc": 0.25
+    }
+  },
+  "tags": [
+    "calibration",
+    "positive"
+  ]
+}

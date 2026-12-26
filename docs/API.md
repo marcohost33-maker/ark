@@ -51,8 +51,10 @@ case shares it and never reads as a verdict (same split as linters such as
 Ruff: findings vs. tool failure). A status outside the schema enum maps to 1
 (fail-closed). The default stays unchanged so callers that read only the report
 keep working; switching the default is a later, separate decision. `REVIEW` (exit 3) comes from
-a selected baseline with a SOFT_FAIL finding, `ACCEPT_WITH_NOTES` from such a finding that a policy
-softens; every other NEG ID of this tool is non-downgradable, except `NEG.BASELINE.INCOMPATIBLE_VERSION`.
+a SOFT_FAIL finding on a selected baseline or on the events of the plan, `ACCEPT_WITH_NOTES` from a WARNING on
+events or a finding that a policy softens. A policy can soften `NEG.EVENT.*`, the SOFT_FAIL `NEG.BASELINE.*` and
+`NEG.BASELINE.INCOMPATIBLE_VERSION`; every other NEG ID of this tool is non-downgradable. The producer of a run may
+write its `policy.json`: a caller who does not want that passes an own `--policy`.
 
 Limits and caller rules:
 - Codes are produced by `main()`. A failure before it runs (interpreter cannot
@@ -89,7 +91,13 @@ under `SPECS/VERSIONING_POLICY_v1.md` section 3 and an owner decision.
 object with `content_hash`, `version` (SemVer 2.0.0) and `payload`. The plan may
 pin the root-finding method as `payload.root.METHOD`; without `payload.root`
 the default is `brentq`, a present `root` must carry an allowlisted `METHOD`. It may select the
-baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_POLICY_v1.md`).
+baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_POLICY_v1.md`) and have the series in
+`kernel.events.json` evaluated with `payload.events` (`SPECS/EVENT_FINDING_v1.md`, "Events of a run"):
+```json
+"events": {"threshold": 0.5, "hysteresis_delta": 0.1, "min_duration": 2, "t_unit": "ms"}
+```
+Of the payloads the gate reads only `root`, `baseline_id`, `baseline_version` and `events` in the plan, `t_grid`, `score`
+and `t_unit` of the events and the fields of a selected baseline. What else a producer writes there is not checked.
 `baseline_registry` is the parsed list of the baselines that count (`SCHEMAS/baseline_registry.schema.json`);
 `load_baseline_registry(path)` reads one. Both raise `RegistryError` (a `ValueError`) if it is not usable.
 `expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
@@ -101,8 +109,8 @@ explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 `known_issues`, `metrics`, `gate_results`.
 `gate_results` names every catalog step with `PASS`, `FAIL`, `NOT_VERIFIED`, `NOT_APPLICABLE` or
 `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`, "Gate results"): `ACCEPT` covers only the gates
-that are `PASS`. Events, metrics, contradictions, provenance and registry are always
-`NOT_EVALUATED` here, because other tools check them.
+that are `PASS`. Metrics, contradictions, provenance and registry are always
+`NOT_EVALUATED` here, because other tools check them. The gate `events` carries the windows and findings.
 `run_id` is the last component of `run_dir` under the host path semantics
 (`os.path.normpath`): trailing separators are ignored, so `run`, `run/` and, on
 Windows, `run\` name the same run (#34). An empty `run_dir` keeps an empty id and
@@ -119,6 +127,8 @@ is therefore REJECTed by the report schema.
 | `NEG.KERNEL.SET_MISMATCH` | only with `--expect-kernel-set`: names or contents of the kernel files are not the expected set, or the set has no digest |
 | `NEG.BASELINE.NOT_FOUND` / `INCOMPATIBLE_VERSION` / `INVALID_SCOPE` / `INVALID_METRIC_SNAPSHOT` / `INVALID_TYPE` / `INVALID_SELECTION_POLICY` / `INVALID_CREATED_UTC` | only if the plan selects a baseline, see `SPECS/BASELINE_POLICY_v1.md`; the `INVALID_*` IDs are SOFT_FAIL |
 | `NEG.BASELINE.MULTIPLE_MATCHES` / `REGISTRY_MISMATCH` | only with `--baseline-registry` and a selected baseline: the plan's choice is ambiguous in the registry (HARD_FAIL) / the baseline is not registered or differs in version or content hash (SOFT_FAIL) |
+| `NEG.EVENT.NO_BRACKET` / `BOUNDARY_UNSTABLE` / `SHORT_WINDOW` / `HYSTERESIS_REQUIRED` / `MERGE_AMBIGUOUS` | only if the plan has `payload.events`: what the windows leave open (`SPECS/EVENT_FINDING_v1.md`); SOFT_FAIL for the first two, else WARNING |
+| `NEG.EVENT.NOT_EVALUABLE` | the plan has `payload.events`, but parameters, units or series cannot be used (HARD_FAIL); `reason` in the gate `events` says why |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
 | `NEG.ROOT.UNKNOWN_METHOD` | `kernel.plan.json` pins a malformed or non-allowlisted root method |
 | `NEG.REPORT.SCHEMA_INVALID` | the report fails its own schema (forces `REJECT`) |
@@ -204,7 +214,7 @@ IN -> OUT at `s <= threshold - delta`. A window is kept if it has at least
 reason, support_count)`; `t_exit_detected is None` for a window still open at
 the end of the grid. `confidence` is `min(1, support_count / min_support)` and so always 1.0 for a returned
 window; it is no probability. The state before the first sample is taken as "no event". `ValueError` on length
-mismatch, a value that is not a finite number, times that do not strictly increase, a negative `delta`, `min_duration`, `merge_gap` or `model_tol`, or `min_support < 1`.
+mismatch, a value that is not a finite number, times that do not strictly increase, a negative `delta`, `min_duration`, `merge_gap` or `model_tol`, or a `min_support` that is no integer >= 1.
 Sums and durations are formed on the values the numbers state, so `0.1 + 0.2` is `0.3`; `Decimal`, `Fraction` and
 the number types of NumPy are accepted and not rounded first.
 
@@ -226,6 +236,27 @@ Solver failures never raise: `RootResult(root, converged, iterations, method, me
 solver exception. An exact zero at an endpoint returns that endpoint. Exceptions
 raised by `g` itself at the bracket endpoints propagate to the caller. `residual` is `g(root)`, `None` without
 a root: `converged` speaks about the bracket, and a pole has a sign change as well.
+
+---
+
+## `calibration` — reliability curve, ECE, MCE, Brier score
+
+```python
+calibrate(p, y, bins, strategy) -> CalibrationReport    # strategy: "uniform" | "quantile"
+```
+Contract: `SPECS/CALIBRATION_v1.md`. `p`: forecast probabilities, `y`: outcomes 0 or 1. All sums and bin limits are
+exact fractions. `CalibrationReport` has `curve` (occupied bins with `count`, `positive`, `mean_p`, `rate`, `gap`),
+`exact_metrics` (fractions), `metrics` (doubles, for `evaluate_rules`), `spiegelhalter_z` and `as_dict()`, the artifact of
+`SCHEMAS/calibration_report.schema.json`. `ValueError` for input without a meaning.
+
+The tool gives no verdict. A limit is a rule:
+```python
+report = calibrate(p, y, bins=10, strategy="quantile")
+rule = {"rule_id": "CAL_1", "when": {"gt": ["METRIC.ece_quantile_10", "baseline.METRIC.ece_quantile_10"]},
+        "neg_id": "NEG.CALIB.ECE_RISE", "severity": "SOFT_FAIL", "summary": "ECE above the baseline"}
+hits, issues = evaluate_rules([rule], report.metrics, baseline["metric_snapshot"])
+```
+The names of ECE and MCE carry the bins, so values of different bins cannot be compared by accident.
 
 ---
 

@@ -41,7 +41,7 @@
       ]
     },
     {
-      "digest": "jcs-sha256:c8900dbbdba7920d30235afa2c563c38e81ce14e0a7b0715ff794db888ec8168",
+      "digest": "jcs-sha256:11be57921b88549c4bc29a27dd61f9c2bc880319995d2344bc06648109e03092",
       "gate": "kernel.set",
       "neg_ids": [],
       "result": "NOT_EVALUATED"
@@ -73,9 +73,19 @@
       "result": "NOT_EVALUATED"
     },
     {
+      "findings": [],
       "gate": "events",
       "neg_ids": [],
-      "result": "NOT_EVALUATED"
+      "reason": null,
+      "result": "PASS",
+      "windows": [
+        {
+          "support_count": 1,
+          "t_end": 2.0,
+          "t_exit_detected": 3.0,
+          "t_start": 2.0
+        }
+      ]
     },
     {
       "gate": "metrics",

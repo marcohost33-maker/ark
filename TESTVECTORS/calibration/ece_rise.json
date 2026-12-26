@@ -1,0 +1,95 @@
+{
+  "name": "calibration_ece_rise",
+  "inputs": {
+    "p": [
+      0.1,
+      0.1,
+      0.3,
+      0.3,
+      0.5,
+      0.5,
+      0.7,
+      0.7,
+      0.9,
+      0.9
+    ],
+    "y": [
+      0,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      1,
+      1,
+      1
+    ],
+    "bins": 5,
+    "strategy": "uniform",
+    "rules": [
+      {
+        "rule_id": "R1",
+        "when": {
+          "gt": [
+            "METRIC.ece_uniform_5",
+            "baseline.METRIC.ece_uniform_5"
+          ]
+        },
+        "neg_id": "NEG.CALIB.ECE_RISE",
+        "severity": "SOFT_FAIL",
+        "summary": "ECE above the baseline"
+      }
+    ]
+  },
+  "baseline": {
+    "METRIC.ece_uniform_5": 0.1
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.CALIB.ECE_RISE"
+    ],
+    "outputs": {
+      "curve": [
+        {
+          "bin": 1,
+          "count": 2,
+          "positive": 0
+        },
+        {
+          "bin": 2,
+          "count": 2,
+          "positive": 1
+        },
+        {
+          "bin": 3,
+          "count": 2,
+          "positive": 1
+        },
+        {
+          "bin": 4,
+          "count": 2,
+          "positive": 1
+        },
+        {
+          "bin": 5,
+          "count": 2,
+          "positive": 2
+        }
+      ]
+    },
+    "metrics": {
+      "METRIC.ece_uniform_5": 0.12,
+      "METRIC.mce_uniform_5": 0.2,
+      "METRIC.brier": 0.17,
+      "METRIC.brier_mcb": 0.02,
+      "METRIC.brier_dsc": 0.1,
+      "METRIC.brier_unc": 0.25
+    }
+  },
+  "tags": [
+    "calibration",
+    "negative"
+  ]
+}

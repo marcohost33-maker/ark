@@ -1,0 +1,34 @@
+{
+  "name": "run_events_not_requested",
+  "inputs": {
+    "plan_events": null,
+    "events": {
+      "t_grid": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "score": [
+        0.0,
+        0.9,
+        0.9,
+        0.9,
+        0.0
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "windows": null
+    }
+  },
+  "tags": [
+    "event",
+    "run",
+    "positive"
+  ]
+}

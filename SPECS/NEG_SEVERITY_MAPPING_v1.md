@@ -1,5 +1,5 @@
 # NEG_SEVERITY_MAPPING_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: DRAFT
 
 Central mapping from NEG IDs to severity:
@@ -48,9 +48,14 @@ expects another set of kernels. All are HARD_FAIL and non-downgradable through t
 and `REGISTRY_MISMATCH` are SOFT_FAIL: they lead to `REVIEW`, and a policy can soften them.
 `INCOMPATIBLE_VERSION` can be softened as well; a caller who does not want that passes an own `--policy`.
 
-## NEG.EVENT.*, NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
-The conditions are in `SPECS/EVENT_FINDING_v1.md`, `SPECS/PROVENANCE_MINIMAL_v1.md` and
-`SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports none of them.
+## NEG.EVENT.*
+The conditions are in `SPECS/EVENT_FINDING_v1.md`. The run gate reports them if the plan states `payload.events`.
+`NEG.EVENT.NOT_EVALUABLE` is HARD_FAIL. A policy can soften all of them; since the producer of a run may write its
+`policy.json`, a caller who does not want that passes an own `--policy`.
+
+## NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
+The conditions are in `SPECS/PROVENANCE_MINIMAL_v1.md` and `SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports
+none of them.
 
 ## Declared, not emitted
 IDs that have a severity, but that no tool in `TOOLS/` reports, would be listed here: the absence of such an ID

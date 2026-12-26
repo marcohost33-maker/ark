@@ -1,5 +1,5 @@
 # REPORTING_POLICY_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: DRAFT
 
 Required outputs:
@@ -42,8 +42,9 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 |---|---|
 | `policy` | 7, the policy that severity mapping applied |
 | `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline`, `baseline.registry` | 1 validate kernels |
+| `events` | 3 event detection, if the plan states `payload.events` (`SPECS/EVENT_FINDING_v1.md`) |
 | `report.schema` | 9 self-schema validation |
-| `registry.contracts`, `events`, `metrics`, `contradictions`, `provenance` | 2-6, performed by other tools |
+| `registry.contracts`, `metrics`, `contradictions`, `provenance` | 2 and 4-6, performed by other tools |
 
 Report generation (8) is the act of writing the report. Each entry has
 `gate`, `result` and `neg_ids` (sorted, unique); `policy` adds `source` (`caller`: `--policy` or the
@@ -52,7 +53,9 @@ API argument; `run`: `policy.json` in the run directory, written by its producer
 reader can tell whose waivers led to `ACCEPT_WITH_NOTES`; `kernel.structure` adds `files`,
 `kernel.content_hash` adds `verified`, `mismatched` and `not_verified` (file names), `kernel.files`
 adds `ignored` (entries of `kernels/` that are no kernel files and were not opened), `kernel.set` adds
-`digest` (string or `null`), `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
+`digest` (string or `null`), `events` adds `windows` (list of `t_start`, `t_end`, `t_exit_detected`,
+`support_count`), `findings` (list of `neg_id`, `t`, `detail`) and `reason` (why nothing could be evaluated); all three
+are `null` if nothing was evaluated, except `reason` with `NEG.EVENT.NOT_EVALUABLE`. `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
 `null`). In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
@@ -61,7 +64,7 @@ I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) ar
 | `PASS` | the check ran on at least one object and found nothing |
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
-| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no policy) |
+| `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no event parameters stated; no policy) |
 | `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set` and `baseline.registry`: the caller supplies nothing) or it is another tool's step |
 
 - The union of all `neg_ids` equals the findings of the report.
