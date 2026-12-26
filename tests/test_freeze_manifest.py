@@ -314,12 +314,13 @@ def test_a_manifest_under_another_name_still_needs_an_artifact(freeze_mod, tmp_p
     assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
 
 
-@pytest.mark.parametrize("length", [6.0, "6", None, True])
+@pytest.mark.parametrize("length", [1.0, "1", None, True])  # 1.0 and True are equal to 1
 def test_a_length_is_an_integer(freeze_mod, tmp_path, length):
     repo = _mini_repo(freeze_mod, tmp_path)
     mpath = repo / "artifacts" / "manifest.json"
-    manifest = freeze_mod.load_manifest(str(mpath))
-    assert manifest["files"][0]["bytes"] == 6
+    (repo / "data.txt").write_bytes(b"x")  # one byte on every OS, no newline translation
+    manifest = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert manifest["files"][0]["bytes"] == 1
     manifest["files"][0]["bytes"] = length
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]

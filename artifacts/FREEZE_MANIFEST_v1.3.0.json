@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-26T13:16:38.302584+00:00",
+  "created_utc": "2026-12-26T13:20:19.269600+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -514,8 +514,8 @@
     },
     {
       "path": "tests/test_freeze_manifest.py",
-      "sha256": "c0e9b7c2ae2d5fc334680da8cadcc3c2e7e4927db2bb10b3891e7ea1060a4ce2",
-      "bytes": 14542
+      "sha256": "2e97606202c8024b91f1d0a6f9ff495121b1e2a68bd1f48023f455952b5b2599",
+      "bytes": 14685
     },
     {
       "path": "tests/test_gate_coverage.py",
