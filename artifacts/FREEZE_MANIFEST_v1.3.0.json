@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-26T13:20:19.269600+00:00",
+  "created_utc": "2026-12-26T19:37:47.091768+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,8 +19,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "185021494797783443cbb8337fffa4a9cc0db1b4acf0f394faff5563407f7fca",
-      "bytes": 3969
+      "sha256": "f00b9e3f381166b26fc0cb374fa763f80d66800ce204817143a21756331cefb0",
+      "bytes": 3970
     },
     {
       "path": "SCHEMAS/baseline_registry.schema.json",
@@ -79,8 +79,8 @@
     },
     {
       "path": "SPECS/HYSTERESIS_FSM_v1.md",
-      "sha256": "8af8ddede64d257ecb0e553eaefdda4034d8439d0c10f0878b8efccceda6d6fb",
-      "bytes": 1061
+      "sha256": "cd11de5dca6a7af59ec32bd887f16fbe355555813a02057f9311f9d57dd6ca81",
+      "bytes": 1275
     },
     {
       "path": "SPECS/KERNEL_CONTENT_HASH_v1.md",
@@ -339,13 +339,13 @@
     },
     {
       "path": "TOOLS/event_hysteresis.py",
-      "sha256": "2ee98357eec7c5fa217eb21305c65948574db63072b4935b21292a4a2da163ef",
-      "bytes": 7419
+      "sha256": "72eddb08a021e5cbf285f9c65fbd5293cad01014aaf48608b42c8bbbfece453c",
+      "bytes": 8664
     },
     {
       "path": "TOOLS/freeze_manifest.py",
-      "sha256": "c6a5ff3e58732fea54b9008cb7b215773aa2b2f76ab270e7147f9394886f07b4",
-      "bytes": 13932
+      "sha256": "e56c2b09660f10cea73a469e540b2631e6e0db2fbac8bb4189f6a26675b8a202",
+      "bytes": 14109
     },
     {
       "path": "TOOLS/kernel_hash.py",
@@ -404,8 +404,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "6452fe6e477b64ad3e6a2e075fa2426c6fc57b72581313328ed1183fdc92d00d",
-      "bytes": 20436
+      "sha256": "6a794eaf4204d4e8b6183c9e9f392e460aab5ef3aa3153030efe6afe7762ad78",
+      "bytes": 20534
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -504,8 +504,8 @@
     },
     {
       "path": "tests/test_event_findings.py",
-      "sha256": "c212336a9417af1313e180bfaaad01a17a2befd89c2edc55f4879fbd308fab30",
-      "bytes": 9608
+      "sha256": "a3279a020141c3c4f5ef3596e634f82ac386a3f821ba59bc9ca9b4569fe4052e",
+      "bytes": 12945
     },
     {
       "path": "tests/test_example_minimal_run.py",
@@ -514,13 +514,13 @@
     },
     {
       "path": "tests/test_freeze_manifest.py",
-      "sha256": "2e97606202c8024b91f1d0a6f9ff495121b1e2a68bd1f48023f455952b5b2599",
-      "bytes": 14685
+      "sha256": "48ec3b0746a04429239d8d888d285a470bed52ffa5e171aa91946b1888abc210",
+      "bytes": 16784
     },
     {
       "path": "tests/test_gate_coverage.py",
-      "sha256": "0d187c49e79fc50f7f0d20fe32355a877dd0c308612bf5bcb01a546f00fc219a",
-      "bytes": 24742
+      "sha256": "2ebcfdc4d5a43ac8f18b96a9fab1440cad8142112c6a71c907c165df5dac7f51",
+      "bytes": 24749
     },
     {
       "path": "tests/test_hardening_wave2.py",

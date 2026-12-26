@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -324,3 +325,36 @@ def test_a_length_is_an_integer(freeze_mod, tmp_path, length):
     manifest["files"][0]["bytes"] = length
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert type(again["files"][0]["bytes"]) is int  # == cannot tell it from 1.0 or True
+    mpath.write_text(json.dumps(again), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+
+
+@pytest.mark.parametrize("spoil", [
+    lambda files: files.reverse(), lambda files: files.append(dict(files[0])), lambda files: files[0].update(mode="0644"),
+    lambda files: files[0].update(sha256=files[0]["sha256"].upper()), lambda files: files[0].pop("bytes"),
+    lambda files: files.append("x"), lambda files: files.append({"path": 5}),
+], ids=["order", "twice", "member", "case", "no-length", "no-object", "no-path"])
+def test_a_refreeze_repairs_every_fault_of_the_file_list(freeze_mod, tmp_path, spoil):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    (repo / "TOOLS").mkdir()
+    (repo / "TOOLS" / "x.py").write_text("X = 1\n", encoding="utf-8")
+    manifest = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    assert len(manifest["files"]) == 2
+    spoil(manifest["files"])
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) != []
+    mpath.write_text(json.dumps(freeze_mod.regenerate_manifest(str(mpath), root=str(repo))), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+
+
+def test_the_command_line_says_that_it_repaired_a_length(freeze_mod, tmp_path):
+    copy = tmp_path / Path(freeze_mod.DEFAULT_MANIFEST).name
+    manifest = freeze_mod.load_manifest(str(ROOT / freeze_mod.DEFAULT_MANIFEST))
+    manifest["files"][0]["bytes"] = float(manifest["files"][0]["bytes"])
+    copy.write_text(json.dumps(manifest), encoding="utf-8")
+    call = [sys.executable, str(ROOT / "TOOLS" / "freeze_manifest.py"), "--manifest", str(copy), "--regenerate"]
+    said = [subprocess.run(call, capture_output=True, text=True, timeout=60).stdout.split(" ")[0] for _ in "12"]
+    assert said == ["re-froze", "already"]

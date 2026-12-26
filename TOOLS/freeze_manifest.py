@@ -250,9 +250,10 @@ def _refreeze(manifest: Dict[str, object], entries: List[Dict[str, object]], man
         del manifest[name]
     if _release_artifact(manifest_path):
         manifest["artifact"] = _release_artifact(manifest_path)
-    if manifest.get("files") == entries and _is_time(manifest.get("created_utc")):
+    unchanged = manifest.get("files") == entries and _is_time(manifest.get("created_utc"))
+    manifest["files"] = entries  # also when equal: 1.0 and True are equal to the length 1
+    if unchanged:
         return manifest
-    manifest["files"] = entries
     manifest["created_utc"] = datetime.now(timezone.utc).isoformat()
     return manifest
 
@@ -331,7 +332,8 @@ if __name__ == "__main__":
         with open(args.manifest, "w", encoding="utf-8", newline="\n") as f:  # LF on every OS
             json.dump(new_manifest, f, indent=2)
             f.write("\n")
-        verb = "already frozen, unchanged:" if new_manifest == before else "re-froze"
+        same = json.dumps(new_manifest) == json.dumps(before)  # == would call the lengths 1.0 and 1 the same
+        verb = "already frozen, unchanged:" if same else "re-froze"
         print(f"{verb} {args.manifest} ({len(new_manifest['files'])} files)")
         sys.exit(0)
 

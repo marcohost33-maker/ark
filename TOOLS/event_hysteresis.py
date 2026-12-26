@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import numbers
 from dataclasses import dataclass
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Iterable, List, Optional
 
@@ -47,20 +48,40 @@ class EventReport:
         return sorted({f.neg_id for f in self.findings})
 
 
+def _shortest(value: Any, number: float) -> Fraction:
+    """The shortest decimal that reads back as ``value``, in its own format or as a double.
+
+    For the floating-point types of numeric libraries. 0.7 in single precision is 0.699999988 as a double,
+    but it states 0.7. Their own ``str`` is not used: a print option of the library can shorten it.
+    """
+    exact = number if number == value else Fraction(*map(int, value.as_integer_ratio()))
+    for digits in range(40):  # 36 identify every value of the widest format, IEEE quadruple precision
+        text = f"{exact:.{digits}e}"
+        if float(text) == value or type(value)(text) == value:
+            return Fraction(text)
+    raise ValueError("no decimal reads back as the value")
+
+
 def _exact(value: Any, name: str) -> Fraction:
-    """The decimal value a number states: of a float the shortest one that reads back as it."""
+    """The value a number states, without rounding it first: of a double the shortest decimal that reads back as it."""
     # The abstract types: an integer of a numeric library is exact too, its boolean is no number.
     if isinstance(value, bool) or not isinstance(value, numbers.Number):
         raise ValueError(f"{name} is not a finite number")
-    if isinstance(value, numbers.Integral):
-        return Fraction(int(value))
+    if isinstance(value, numbers.Rational):  # integers too; int(), because those of a library can overflow
+        return Fraction(int(value.numerator), int(value.denominator))
     try:
         number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        number = math.nan
-    if not math.isfinite(number):
-        raise ValueError(f"{name} is not a finite number")
-    return Fraction(repr(number))
+        if not math.isfinite(number):
+            raise ValueError
+        if isinstance(value, float):
+            return Fraction(float.__repr__(value))
+        if isinstance(value, Decimal):
+            if value and not number:  # 1E-999999999 written out would fill the memory
+                raise ValueError
+            return Fraction(value)
+        return _shortest(value, number)
+    except (TypeError, ValueError, OverflowError, AttributeError):
+        raise ValueError(f"{name} is not a finite number in the range of a double") from None
 
 
 @dataclass(frozen=True)

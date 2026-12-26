@@ -441,9 +441,8 @@ def test_other_iso_8601_forms_fail(text):
 # Closed world: a module that is not listed (random, secrets, uuid, socket, torch, ...) needs a
 # deliberate edit here. AGENTS.md: no random and no ML path in TOOLS/.
 STDLIB = {
-    "__future__", "argparse", "ast", "collections", "dataclasses", "datetime", "fnmatch", "fractions", "hashlib", "json",
-    "math", "numbers", "os",
-    "pathlib", "re", "subprocess", "sys", "tempfile", "traceback", "typing", "venv",
+    "__future__", "argparse", "ast", "collections", "dataclasses", "datetime", "decimal", "fnmatch", "fractions",
+    "hashlib", "json", "math", "numbers", "os", "pathlib", "re", "subprocess", "sys", "tempfile", "traceback", "typing", "venv",
 }
 THIRD_PARTY = {"jsonschema": {"validate_run.py"}, "scipy.optimize": {"root_finding.py"}}
 

@@ -12,6 +12,7 @@ import math
 import random
 import sys
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import pytest
@@ -182,3 +183,67 @@ def test_other_number_types_state_their_decimal_value():
         == eh.hysteresis_windows(nanoseconds, score, 0.5, 0.1, min_duration=200)
     with pytest.raises(ValueError):
         eh.hysteresis_windows([0, 1], [np.bool_(True), 0], 0.5, 0.1)
+
+
+TENTHS = {
+    "Decimal": lambda np, n: Decimal(n) / 10,
+    "Fraction": lambda np, n: Fraction(n, 10),
+    "float16": lambda np, n: np.float16(n / 10),
+    "float32": lambda np, n: np.float32(n / 10),
+    "longdouble of a double": lambda np, n: np.longdouble(n / 10),
+    "longdouble": lambda np, n: np.longdouble(str(Decimal(n) / 10)),
+}
+
+
+@pytest.mark.parametrize("kind", TENTHS)
+@pytest.mark.parametrize("threshold_too", [True, False], ids=["all", "samples"])
+def test_no_number_type_is_rounded_before_the_comparison(kind, threshold_too):
+    """0.7 in single precision is 0.699999988 as a double and missed a threshold of 0.5 + 0.2."""
+    np = pytest.importorskip("numpy")
+    rng, found = random.Random(kind), 0
+    for _ in range(600):
+        t = sorted(rng.sample(range(40), rng.randrange(0, 9)))
+        s = [rng.randrange(11) for _ in t]
+        theta, delta, support, duration = rng.randrange(11), rng.randrange(5), rng.randrange(1, 4), rng.randrange(9)
+        def tenth(n):
+            return TENTHS[kind](np, n)
+        other = tenth if threshold_too else (lambda n: n / 10)
+        times = [tenth(x) for x in t]
+        got = eh.hysteresis_windows(times, [tenth(x) for x in s], other(theta), other(delta), support, other(duration))
+        want = _reference(range(len(t)), s, theta, delta, support, 0)
+        want = [w for w in want if t[w[1]] - t[w[0]] >= duration]
+        assert [(times.index(w.t_start), times.index(w.t_end), w.support_count) for w in got] == [(a, b, n) for a, b, _, n in want]
+        found += len(want)
+    assert found > 100
+
+
+def test_more_digits_than_a_double_holds_decide():
+    above = Decimal("1.00000000000000000001")
+    assert len(eh.hysteresis_windows([0, 1, 2], [above, above, Decimal(0)], Decimal(1), Decimal("1e-20"))) == 1
+    assert eh.hysteresis_windows([0, 1, 2], [Decimal(1), Decimal(1), Decimal(0)], Decimal(1), Decimal("1e-20")) == []
+    third = Fraction(1, 3)
+    assert len(eh.hysteresis_windows([0, 1, 2], [third, third, 0], third - Fraction(1, 7), Fraction(1, 7))) == 1
+
+
+@pytest.mark.parametrize("value", [Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity"), Decimal("1E+999999999"), Decimal("1E-999999999"), 1j])
+def test_a_number_outside_the_range_of_a_double_is_refused_at_once(value):
+    with pytest.raises(ValueError):
+        eh.hysteresis_windows([0, 1], [value, 0], 0.5, 0.1)
+
+
+def test_library_numbers_at_the_edge_of_their_format():
+    np = pytest.importorskip("numpy")
+    big = np.array([2**62, 2**62, 0], dtype=np.int64)  # times a denominator of 2 this leaves 64 bits
+    assert len(eh.hysteresis_windows([0, 1, 2], big, 0.5, 0.25)) == 1
+    eps = np.finfo(np.longdouble).eps  # where the format is wider than a double, 1 + eps is none
+    score = [np.longdouble(1) + eps] * 2 + [0]
+    assert len(eh.hysteresis_windows([0, 1, 2], score, 1, eps / 2)) == 1
+    assert eh.hysteresis_windows([0, 1, 2], score, 1, 2 * eps) == []
+
+
+def test_a_print_option_of_the_library_changes_no_window():
+    np = pytest.importorskip("numpy")
+    score = np.array([0.7, 0.7, 0], dtype=np.float32)
+    with np.printoptions(legacy="1.13", precision=2):
+        assert len(eh.hysteresis_windows([0, 1, 2], score, 0.5, 0.2)) == 1
+        assert len(eh.hysteresis_windows([0, 1, 2], np.array([0.123456789] * 2 + [0]), 0.123456789, 1e-12)) == 0

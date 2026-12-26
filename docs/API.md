@@ -205,7 +205,8 @@ reason, support_count)`; `t_exit_detected is None` for a window still open at
 the end of the grid. `confidence` is `min(1, support_count / min_support)` and so always 1.0 for a returned
 window; it is no probability. The state before the first sample is taken as "no event". `ValueError` on length
 mismatch, a value that is not a finite number, times that do not strictly increase, a negative `delta`, `min_duration`, `merge_gap` or `model_tol`, or `min_support < 1`.
-Sums and durations are formed on the decimal values, so `0.1 + 0.2` is `0.3`.
+Sums and durations are formed on the values the numbers state, so `0.1 + 0.2` is `0.3`; `Decimal`, `Fraction` and
+the number types of NumPy are accepted and not rounded first.
 
 `find_events` returns the same windows and what they leave open (`SPECS/EVENT_FINDING_v1.md`), each as
 `EventFinding(neg_id, t, detail)`: `NEG.EVENT.NO_BRACKET`, `BOUNDARY_UNSTABLE`, `SHORT_WINDOW`,
