@@ -62,6 +62,8 @@ def _is_numeric_literal(x: Any) -> bool:
     # float() of a NumPy complex number drops the imaginary part.
     if isinstance(x, bool) or not isinstance(x, (numbers.Real, Decimal)):
         return False
+    if isinstance(x, numbers.Integral) and not hasattr(x, "__index__"):
+        return False  # a NumPy timedelta64 is registered as an integer, but has a unit: 5 ns is not 5
     try:
         # JSON integers are unbounded; one beyond double range is not comparable.
         return math.isfinite(float(x))

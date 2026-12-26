@@ -248,6 +248,16 @@ def test_a_complex_number_is_no_number_of_a_rule(kind):
         assert not contradiction_rules._is_numeric_literal(value)
 
 
+@pytest.mark.parametrize("unit", ["s", "ns", "ps", "D", "M", "Y"])
+def test_a_duration_with_a_unit_is_no_number_of_a_rule(unit):
+    """float() of a timedelta64 in "ns", "ps", "M" or "Y" is the bare count: 5 ns and 5 ps both equalled 5."""
+    np = pytest.importorskip("numpy")
+    five = np.timedelta64(5, unit)
+    assert _hits({"eq": ["METRIC.n", five]}, {"METRIC.n": 5}) == (False, UNUSABLE)
+    assert UNUSABLE[0] in _hits({"eq": ["METRIC.n", 5]}, {"METRIC.n": five})[1]
+    assert UNUSABLE[0] in _hits({"eq": ["METRIC.n", "baseline.n"]}, {"METRIC.n": 5}, {"n": five})[1]
+
+
 def test_the_release_notes_name_what_a_rule_literal_and_a_window_may_do_now():
     """VERSIONING_POLICY_v1 section 3.1: an input that failed before and passes now is named with its NEG ID."""
     np = pytest.importorskip("numpy")

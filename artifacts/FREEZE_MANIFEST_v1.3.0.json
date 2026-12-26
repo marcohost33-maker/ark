@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.3.0_freeze",
-  "created_utc": "2026-12-26T20:25:21.768406+00:00",
+  "created_utc": "2026-12-26T20:44:35.259375+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,7 +19,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "f00b9e3f381166b26fc0cb374fa763f80d66800ce204817143a21756331cefb0",
+      "sha256": "fe33d6a94ba0a5fd075410217f805780f66a34f4eb10c8a1d2dd9056c5873b40",
       "bytes": 3970
     },
     {
@@ -334,8 +334,8 @@
     },
     {
       "path": "TOOLS/contradiction_rules.py",
-      "sha256": "a8a961617939810c0a6873dcfcaa4eda1b2e32e4e11833c71834dc58cfdde849",
-      "bytes": 9226
+      "sha256": "6f773d3a627abb41155acbdcf143b1bf0fe9e593954bdde7a745670d3afc5980",
+      "bytes": 9401
     },
     {
       "path": "TOOLS/event_hysteresis.py",
@@ -579,8 +579,8 @@
     },
     {
       "path": "tests/test_tool_behaviors.py",
-      "sha256": "18e165f6e9533067080ced6d913c1b06ee2e548fae2b4425d82a20038de3b123",
-      "bytes": 13874
+      "sha256": "f1f926ef15cbdb1d17ef57c775a7629609e8546bf56731c057834da7630386ef",
+      "bytes": 14453
     },
     {
       "path": "tests/test_tools_smoke.py",

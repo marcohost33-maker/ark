@@ -11,7 +11,7 @@
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1016 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1054 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -119,6 +119,7 @@ Die neun Runden lagen nur lokal vor. Jeder Befund wurde am Stand `cc99af8` nachg
 - [x] Beim Nachstellen selbst gefunden: Regeln auf `NaN` schwiegen ohne Hinweis; Ganzzahlen über 2^53 galten als gleich; `converged` auch an einer Polstelle; `created_utc` und Zusatzfelder im gebündelten Manifest waren frei; Vergleichslinks im Changelog zeigten auf die falsche Version.
 - [x] Unabhängige Gegenprüfung des eigenen Stands vor dem Commit: 10 Befunde, alle behoben. Der schwerste war selbst eingebaut: Ganzzahl gegen Gleitkommazahl exakt verglichen, damit entging derselbe Wert in zwei Schreibweisen einer Regel. Reihenfolgeprüfung, `BOUNDARY_UNSTABLE`-Garantie und Zeitgrammatik hielten je zehntausenden Gegenbeispielen stand.
 - [x] Codex-Prüfung von PR #58: 2 Befunde, beide nachgestellt und behoben (`Decimal` wurde vor dem Vergleich gerundet; `--regenerate` liess die Länge `1.0` stehen). Die Suche nach Geschwistern fand den häufigeren Fall: `float32`-Messwerte verloren Fenster, die `main` fand. Jetzt jeder Zahltyp gegen Ganzzahlrechnung geprüft.
+- [x] Zweite unabhängige Prüfung: komplexe Zahlen und Zeitdauern mit Einheit (`timedelta64`) gelten weder in Regeln noch in Ereignisfenstern als Zahl; dritte Lockerung im CHANGELOG benannt.
 - [ ] **Ereignisse im Run-Gate:** `find_events` ist da, das Gate `events` bleibt `NOT_EVALUATED`. Es fehlt die Festlegung, wo ein Lauf Schwelle, `hysteresis_delta`, `model_tol`, `merge_gap` angibt (Vorschlag: `kernel.plan.json`, `payload.events`). Annahme: Lauf mit angehängtem Ereignis-Vektor ergibt denselben Status wie der Vektor.
 - [ ] **Payload-Verträge je Kernel** (R8/R9): erst Spec (Pflichtfelder je Rolle), dann Prüfung. Verschärfung; Kernel fremder Erzeuger vorher sichten.
 - [ ] **Kalibrierung** (`CALIBRATION_v1`: ECE, MCE, Brier): kein Werkzeug im Kern. Eine exakte Fassung liegt im lokalen Paket R3; Aufnahme braucht festgelegte Bin-Grenzen und eine NEG-ID-Regel.
