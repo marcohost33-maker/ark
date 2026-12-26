@@ -8,6 +8,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -75,8 +79,6 @@ def test_example_replay_is_deterministic_modulo_timestamp(tmp_path):
 
 def test_example_negative_missing_kernel_is_rejected(tmp_path):
     """Negative behavior: removing a kernel file flips the example to REJECT."""
-    import shutil
-
     broken = tmp_path / "broken_run"
     shutil.copytree(EXAMPLE, broken)
     (broken / "kernels" / "kernel.model.json").unlink()
@@ -84,6 +86,91 @@ def test_example_negative_missing_kernel_is_rejected(tmp_path):
     report = pipeline.run_pipeline(str(broken))["gate_report"]
     assert report["status"] == "REJECT"
     assert "NEG.KERNEL.MISSING_MODEL" in report["hard_fail"]
+
+
+def _main(pipeline, monkeypatch, run, *flags):
+    monkeypatch.setattr("sys.argv", ["run_pipeline.py", "--run", str(run), *flags])
+    return pipeline.main()
+
+
+def _without(kind):
+    def edit(run):
+        path = run / "provenance" / "prov.json"
+        doc = _read(path)
+        doc["edges"] = [e for e in doc["edges"] if e["type"] != kind]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+    return edit
+
+
+def _no_env(run):
+    (run / "kernels" / "kernel.env.json").unlink()
+
+
+def _policy(**levers):
+    return lambda run: (run / "policy.json").write_text(json.dumps(levers), encoding="utf-8")
+
+
+NO_AGENT = "NEG.PROV.MISSING_ASSOCIATION_EDGE"
+
+
+@pytest.mark.parametrize("edits, status, code, neg_ids", [
+    ([], "ACCEPT", 0, {"ARK-KERNEL": [], "ARK-PROV": []}),
+    ([_no_env], "REJECT", 1, {"ARK-KERNEL": ["NEG.KERNEL.MISSING_ENV"], "ARK-PROV": []}),
+    ([_without("wasAssociatedWith")], "ACCEPT_WITH_NOTES", 0, {"ARK-KERNEL": [], "ARK-PROV": [NO_AGENT]}),
+    ([_no_env, _without("wasAssociatedWith")], "REJECT", 1, {"ARK-KERNEL": ["NEG.KERNEL.MISSING_ENV"], "ARK-PROV": [NO_AGENT]}),
+    # The policy of the run counts for the provenance findings as well, also where it is stricter.
+    ([_without("wasAssociatedWith"), _policy(severity_overrides={NO_AGENT: "HARD_FAIL"})], "REJECT", 1,
+     {"ARK-KERNEL": [], "ARK-PROV": [NO_AGENT]}),
+    ([_without("wasAssociatedWith"), _policy(severity_overrides={NO_AGENT: "SOFT_FAIL"})], "REVIEW", 3,
+     {"ARK-KERNEL": [], "ARK-PROV": [NO_AGENT]}),
+    ([_without("wasAssociatedWith"), _policy(waivers=[NO_AGENT])], "ACCEPT_WITH_NOTES", 0,
+     {"ARK-KERNEL": [], "ARK-PROV": [NO_AGENT]}),
+])
+def test_the_pipeline_reports_what_its_stages_found(tmp_path, monkeypatch, capsys, edits, status, code, neg_ids):
+    """It printed ACCEPT, "minimal graph is complete" and exit 0 next to the findings."""
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    for edit in edits:
+        edit(run)
+    assert _main(_load_pipeline(), monkeypatch, run) == code
+    assert capsys.readouterr().out.startswith(f"STATUS={status} ")
+    profile = _read(run / "reports" / "evidence_profile.json")
+    assert profile["status"] == status
+    assert {item["gate_id"]: item["neg_ids"] for item in profile["items"]} == neg_ids
+    for item in profile["items"]:
+        assert ("complete" in item["summary"] or "payload-valid" in item["summary"]) == (not item["neg_ids"])
+
+
+@pytest.mark.parametrize("prov", [None, "{", "{}", '{"entities": [], "entities": []}'])
+def test_a_stage_that_cannot_run_leaves_no_verdict(tmp_path, monkeypatch, capsys, prov):
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    pipeline = _load_pipeline()
+    assert _main(pipeline, monkeypatch, run) == 0  # an older ACCEPT
+    path = run / "provenance" / "prov.json"
+    path.unlink() if prov is None else path.write_text(prov, encoding="utf-8")
+    assert _main(pipeline, monkeypatch, run) == 2
+    assert "no result" in capsys.readouterr().err
+    assert list((run / "reports").iterdir()) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+def test_a_named_pipe_does_not_block_the_pipeline(tmp_path):
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    (run / "provenance" / "prov.json").unlink()
+    os.mkfifo(run / "provenance" / "prov.json")
+    done = subprocess.run([sys.executable, str(ROOT / "examples" / "run_pipeline.py"), "--run", str(run)], capture_output=True, timeout=60)
+    assert done.returncode == 2 and b"not a regular file" in done.stderr
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs /dev/full")
+def test_a_result_that_cannot_be_printed_is_no_verdict(tmp_path):
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    with open("/dev/full", "w") as full:
+        done = subprocess.run([sys.executable, str(ROOT / "examples" / "run_pipeline.py"), "--run", str(run)], stdout=full, stderr=subprocess.PIPE, timeout=60)
+    assert (done.returncode, done.stderr) == (2, b"")
 
 
 def test_example_expected_files_are_valid_status(tmp_path):

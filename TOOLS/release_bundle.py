@@ -249,6 +249,8 @@ def _manifest_entries(raw: bytes, report: BundleReport) -> Optional[Dict[str, Tu
         return None
     if manifest.get("artifact") != bundle_stem(report.version or ""):
         report._fail(NEG_MANIFEST, f"manifest artifact field is {manifest.get('artifact')!a}")
+    for neg_id, detail in freeze_manifest.manifest_form(manifest):
+        report._fail(neg_id, detail)
     entries: Dict[str, Tuple[str, int]] = {}
     for entry in files:
         path = entry.get("path") if isinstance(entry, dict) else None

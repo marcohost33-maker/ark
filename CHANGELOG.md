@@ -12,9 +12,19 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [1.3.0] - unreleased
 
-**Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, two new flags, one new tool, filled
-`gate_results`, tightened checks. **Verdict-loosening:** none. No schema or default changed; exit codes changed
-only for output that cannot be written, a linked report directory and an unusable `--policy` or `policy.json`.
+**Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, three new flags, one new tool, one new
+schema, filled `gate_results`, tightened checks, two verdict-loosenings. No existing schema or default changed; exit
+codes changed only for output that cannot be written, a linked report directory and an unusable `--policy` or
+`policy.json`.
+
+**Verdict-loosening** (VERSIONING_POLICY section 3.1): inputs that failed before and pass now.
+- `contradiction_rules`: a rule with `eq`, `ge` or `le` (or `not` around `ne`, `lt`, `gt`) no longer fires for two
+  different integers above 2^53 that are the same double: `9007199254740993` was "equal" to `9007199254740992`.
+  Affected IDs: the `neg_id` of such a rule. In the other direction `gt`, `lt` and `ne` now fire where they stayed
+  silent. An integer and a double are compared as doubles, as before. The run gate does not evaluate rules.
+- `event_hysteresis`: windows that existed only through binary rounding are gone. With `threshold=0.3, delta=0.1` a
+  score of `0.2` kept the state, because `0.3 - 0.1` was `0.19999999999999998`. The tool reports windows, not NEG IDs; a
+  caller that rejects on a window accepts such an input now.
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run`: a kernel whose `content_hash` claims the new scheme `jcs-sha256` and is not confirmed.
@@ -29,7 +39,16 @@ only for output that cannot be written, a linked report directory and an unusabl
   in the run that can only be written in place (single mounted file, directory without write permission).
 - `validate_run`: `"payload": null` is `NEG.KERNEL.MISSING_PAYLOAD`. `{}` and `[]` keep passing.
 - `validate_run`: a plan with `payload.baseline_id` needs a matching, usable `kernel.baseline.json`. Before, the
-  member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT.
+  member was ignored, although `TESTVECTORS/baseline/baseline_missing.json` has always asked for a REJECT. A plan with
+  `payload.baseline_version` alone is `NEG.BASELINE.NOT_FOUND`: the missing id must not switch the check off.
+- `validate_run`: `baseline_type`, `selection_policy` and `created_utc` of a selected baseline are checked (REVIEW).
+- `provenance_validate`: derivation cycles, times that are none and impossible times (see Added); `ACCEPT_WITH_NOTES`.
+- `contradiction_rules`: a referenced value that is not a finite number is `NEG.CONTRADICTION.TYPE_MISMATCH` (see Fixed).
+- `event_hysteresis`: `ValueError` for values that are not finite numbers and times that do not strictly increase.
+- `freeze_manifest`, `release_bundle --verify`: undefined manifest members, a `created_utc` that is no date-time and
+  unordered entries are refused, by `freeze_manifest` also a missing or foreign `artifact` and a length such as `6.0`,
+  which the bundle verifier refused already. `--regenerate` repairs the form. All manifests of ARK since 1.0.5 have
+  the required form.
 
 ### Added
 - `SPECS/KERNEL_CONTENT_HASH_v1.md` and `TOOLS/kernel_hash.py`: a defined, verifiable `content_hash`, SHA-256
@@ -45,6 +64,20 @@ only for output that cannot be written, a linked report directory and an unusabl
 - `gate_results` of `validate_run`, until now always `[]`, names every catalog step with `PASS`, `FAIL`,
   `NOT_VERIFIED`, `NOT_APPLICABLE` or `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`). `ACCEPT` no longer
   hides that events, metrics, contradictions, provenance and registry are not checked by this tool.
+- `event_hysteresis.find_events`: the windows and what a list of windows leaves open, `NEG.EVENT.NO_BRACKET`,
+  `BOUNDARY_UNSTABLE`, `SHORT_WINDOW`, `HYSTERESIS_REQUIRED`, `MERGE_AMBIGUOUS` (`SPECS/EVENT_FINDING_v1.md`). Without
+  `BOUNDARY_UNSTABLE` no error within `model_tol` changes a window.
+- `validate_run --baseline-registry FILE` / `baseline_registry=`, gate `baseline.registry`,
+  `SCHEMAS/baseline_registry.schema.json`: `NEG.BASELINE.MULTIPLE_MATCHES` and `REGISTRY_MISMATCH`. A baseline that was
+  changed in place and hashed again could not be told from the original.
+- `NEG.BASELINE.INVALID_TYPE`, `INVALID_SELECTION_POLICY`, `INVALID_CREATED_UTC` (SOFT_FAIL) for the required fields
+  that had no ID.
+- `NEG.PROV.DERIVATION_CYCLE`, `INVALID_TIME`, `TIME_ORDER` (WARNING): provenance whose events cannot have happened,
+  after the ordering rules of W3C PROV-CONSTRAINTS (`SPECS/PROVENANCE_MINIMAL_v1.md`).
+- `NEG.ARCHIVE.SCHEMA_FAIL` and `SCHEMATRON_FAIL` are reported for the form of the freeze manifest. With them every ID
+  of the severity mapping is reported by a tool; nine were declared only.
+- `RootResult.residual`: `converged` was also reported for a pole, where no root is.
+- `ark_time`: one RFC 3339 grammar for all tools; instants are compared exactly, `datetime` cuts them at six digits.
 - Tests: number encoding against the SHA-256 the JCS project publishes for its ES6 test file, an expectation that
   does not come from this repository.
 - Tests: every NEG ID of the run gate has an input that triggers it; IDs that are mapped but emitted by no
@@ -55,6 +88,7 @@ only for output that cannot be written, a linked report directory and an unusabl
   Waivers written by the producer of a run looked the same as waivers of the caller.
 
 ### Changed
+- `event_hysteresis` computes with exact fractions: about 1.7 s for 200,000 samples instead of 0.02 s.
 - `kernel_hash`: long arrays of numbers take less than half the memory and less time (measured: integers about half,
   fractions about three quarters); an array of 400,000 empty arrays takes about 1.5 times as long.
 
@@ -67,6 +101,16 @@ only for output that cannot be written, a linked report directory and an unusabl
   the tool wait forever. A FILE argument of `kernel_hash` is the caller's choice and may still be a pipe.
 
 ### Fixed
+- `contradiction_rules`: a rule on a metric that is `NaN` stayed silent, without a hit and without an issue, like a rule
+  that looked and found nothing. `true` and `"5"` counted as numbers.
+- `event_hysteresis`: thresholds and durations were rounded in binary. With `threshold=0.1, delta=0.2` a score of `0.3`
+  did not enter; a window from `0.1` to `0.3` was shorter than `min_duration=0.2`. The windows of decimal inputs now
+  equal those of integer arithmetic (test). A `NaN` score inside a window counted as support.
+- `examples/run_pipeline.py` printed `STATUS=ACCEPT` and "provenance minimal graph is complete" next to a provenance
+  finding, "five kernel files present" with one missing, and exited 0 on REJECT. The profile now carries the worst status
+  of all stages, and the exit code follows `--strict-exit`. A stage that cannot run leaves no older verdict behind;
+  a named pipe as `prov.json` blocked it for ever.
+- `contradiction_rules`: the order of the issues of one rule depended on `PYTHONHASHSEED`.
 - The verdict on deeply nested JSON depended on the interpreter: 20,000 levels were `ACCEPT` with Python 3.14 and
   `REJECT` with 3.12 and 3.13, which also crashed (SIGSEGV, no report) on a 512 KiB stack. With
   `PYTHONINTMAXSTRDIGITS=0` an integer of 5,000 digits passed that is refused by default. Both limits are now fixed
@@ -220,6 +264,7 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 `contradiction_rules`), test vectors and a per-file SHA-256 manifest. No tag or attested artifact exists
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
-[Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
-[1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
+[1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

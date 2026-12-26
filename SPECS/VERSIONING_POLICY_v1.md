@@ -105,9 +105,9 @@ therefore needs a consumer migration plan and owner approval.
    bundle and are never regenerated. The first later change to a frozen file starts the next
    version (steps 1-2) before or in the same pull request; step 3 then applies to that version.
 
-## 6. Current state (2026-12-22)
+## 6. Current state (2026-12-26)
 `v1.1.0` (commit `6019b44`, 2026-11-22) and `v1.2.0` (commit `39d752b`, 2026-12-05) are tagged and
 released, so both are closed (section 5, step 5). `VERSION` is `1.3.0` as a release candidate: MINOR
-because of new NEG IDs, new flags, filled `gate_results` and tightened checks, without a
-verdict-loosening (`CHANGELOG.md`). Releasing it (merging, then pushing the tag `v1.3.0`) is the
+because of new NEG IDs, new flags, filled `gate_results`, tightened checks and two
+verdict-loosenings (`CHANGELOG.md`). Releasing it (merging, then pushing the tag `v1.3.0`) is the
 owner's decision.

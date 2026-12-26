@@ -31,6 +31,7 @@ def _mini_repo(freeze_mod, tmp_path: Path) -> Path:
     tracked.write_text("hello\n", encoding="utf-8")
     manifest = {
         "artifact": "mini",
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [
             {
                 "path": "data.txt",
@@ -55,6 +56,7 @@ def _policy_repo_with_unpinned_required_file(freeze_mod, tmp_path: Path) -> Path
     unpinned.write_text("VALUE = 2\n", encoding="utf-8")
     manifest = {
         "artifact": "mini-policy",
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [
             {
                 "path": "TOOLS/known.py",
@@ -281,3 +283,43 @@ def test_refreeze_of_changed_content_gets_a_new_freeze_time(freeze_mod, tmp_path
     again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
     assert again["created_utc"] != "2000-01-01T00:00:00+00:00"
     assert again["files"] != first["files"]
+
+
+@pytest.mark.parametrize("change", [
+    {"artifact": None}, {"artifact": 5}, {"artifact": ""}, {"artifact": "ARK-Core_v9.9.9_freeze"},
+    {"created_utc": "yesterday"}, {"note": 1},
+])
+def test_what_the_gate_refuses_about_the_form_a_refreeze_repairs(freeze_mod, tmp_path, change):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "FREEZE_MANIFEST_v1.0.0.json"
+    good = freeze_mod.load_manifest(str(repo / "artifacts" / "manifest.json"))
+    good["artifact"] = "ARK-Core_v1.0.0_freeze"
+    mpath.write_text(json.dumps(good), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+    mpath.write_text(json.dumps({**good, **change}), encoding="utf-8")
+    want = "NEG.ARCHIVE.MANIFEST_MISMATCH" if "artifact" in change else "NEG.ARCHIVE.SCHEMA_FAIL"
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == [want]
+    again = freeze_mod.regenerate_manifest(str(mpath), root=str(repo))
+    mpath.write_text(json.dumps(again), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == []
+    assert (again["created_utc"] == good["created_utc"]) == ("created_utc" not in change)  # same content, same freeze
+
+
+def test_a_manifest_under_another_name_still_needs_an_artifact(freeze_mod, tmp_path):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    manifest = freeze_mod.load_manifest(str(mpath))
+    del manifest["artifact"]
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]
+
+
+@pytest.mark.parametrize("length", [6.0, "6", None, True])
+def test_a_length_is_an_integer(freeze_mod, tmp_path, length):
+    repo = _mini_repo(freeze_mod, tmp_path)
+    mpath = repo / "artifacts" / "manifest.json"
+    manifest = freeze_mod.load_manifest(str(mpath))
+    assert manifest["files"][0]["bytes"] == 6
+    manifest["files"][0]["bytes"] = length
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+    assert freeze_mod.verify_manifest(str(mpath), root=str(repo)) == ["NEG.ARCHIVE.MANIFEST_MISMATCH"]

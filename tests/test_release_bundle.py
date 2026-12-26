@@ -64,6 +64,7 @@ def with_manifest(tree: dict[str, bytes], /, **manifest_changes) -> dict[str, by
     files = {rel: data for rel, data in tree.items() if rel != MANIFEST_REL}
     manifest = {
         "artifact": STEM,
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [
             {"path": rel, "sha256": rb.sha256_hex(data), "bytes": len(data)} for rel, data in sorted(files.items())
         ],
@@ -266,7 +267,7 @@ def test_manifest_edge_cases_are_refused(members):
     entry = manifest["files"][0]
 
     duplicated = dict(files)
-    duplicated[MANIFEST_REL] = json.dumps({**manifest, "files": manifest["files"] + [entry]}).encode()
+    duplicated[MANIFEST_REL] = json.dumps({**manifest, "files": [entry] + manifest["files"]}).encode()
     assert negs(encode(duplicated)) == [rb.NEG_MANIFEST]
 
     self_pin = dict(files)
@@ -340,6 +341,7 @@ def _self_consistent(version: str, extra: dict[str, bytes] | None = None) -> byt
     tree = {"LICENSE": b"text\n", "VERSION": (version + "\n").encode("ascii"), **(extra or {})}
     manifest = {
         "artifact": stem,
+        "created_utc": "2026-12-26T00:00:00+00:00",
         "files": [{"path": p, "sha256": rb.sha256_hex(d), "bytes": len(d)} for p, d in sorted(tree.items())],
     }
     return encode({**tree, rb.manifest_relpath(version): json.dumps(manifest).encode("utf-8")}, stem)
@@ -495,28 +497,30 @@ def test_reordered_duplicated_truncated_or_padded_archive_is_refused(bundle, mem
     assert negs(bytes(hidden)) == [rb.NEG_NONCANONICAL]
 
 
-def _unbound_span(bundle: bytes, members: dict[str, bytes]) -> range:
-    """Offsets of the bundled manifest's ``created_utc`` member, name and value as written.
+CREATED_NAME = b'"created_utc": "'
 
-    Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check reads only ``artifact`` and
-    the ``files`` entries of the manifest, so a member it does not read is bound by no hash.
-    ``created_utc`` is the only such member a single-byte change can reach: an exhaustive
-    probe (2026-12-03, every bit of the bundled manifest) found accepted flips in its name
-    and in its value, and nowhere else.
+
+def _unbound_span(bundle: bytes, members: dict[str, bytes]) -> range:
+    """Offsets of the value of the bundled manifest's ``created_utc`` member, without the quotes.
+
+    Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check requires a date-time here and
+    binds which one by no hash. An exhaustive probe (2026-12-03, every bit of the bundled
+    manifest) found accepted flips in this member and nowhere else; since the member names are
+    fixed, only its value is left.
     """
     manifest = members[MANIFEST_REL]
     assert bundle.count(manifest) == 1  # the member's content sits once in the archive
     value = json.loads(manifest)["created_utc"].encode("ascii")
-    needle = b'"created_utc": "' + value + b'"'
+    needle = CREATED_NAME + value + b'"'
     assert manifest.count(needle) == 1
-    start = bundle.index(manifest) + manifest.index(needle)
-    return range(start, start + len(needle))
+    start = bundle.index(manifest) + manifest.index(needle) + len(CREATED_NAME)
+    return range(start, start + len(value))
 
 
 def test_every_single_byte_change_of_a_valid_bundle_is_refused(bundle, members):
     # Deterministic property: the whole first header, plus 400 seeded positions across
     # the archive (headers, contents, block padding, end marker). With the expected digest
-    # no change may verify; without it, none outside the unbound created_utc member. The
+    # no change may verify; without it, none outside the unbound created_utc value. The
     # seeded positions depend on the bundle's length, so they move with every content
     # change: the unbound span is excluded by its offsets, never by luck (it was hit once,
     # 2026-12-03, in the end-to-end bump test's 1.3.0 copy: 6 of 8 bit flips there verify).
@@ -537,44 +541,82 @@ def test_every_single_byte_change_of_a_valid_bundle_is_refused(bundle, members):
 
 
 @pytest.mark.parametrize(
-    ("offset", "byte"),
-    [(len('"created_utc": "') + 3, None), (1, ord("C"))],
+    ("offset", "byte", "closed_world"),
+    [(3, None, []), (1 - len(CREATED_NAME), ord("C"), ["NEG.ARCHIVE.SCHEMA_FAIL"])],
     ids=["freeze-time-digit", "member-name"],
 )
-def test_the_created_utc_member_is_bound_only_by_the_digest(bundle, members, offset, byte):
-    # The claim ceiling at byte level: a same-length change of created_utc (a digit of the
-    # year, or the member's name) keeps the bundle canonical and self-consistent, so the
-    # closed-world check alone accepts it; the expected digest (pin, attestation) refuses it.
+def test_the_freeze_time_is_bound_only_by_the_digest(bundle, members, offset, byte, closed_world):
+    # The claim ceiling at byte level: another digit of the year keeps the bundle canonical and
+    # self-consistent, so the closed-world check alone accepts it; the expected digest (pin,
+    # attestation) refuses it. Another member name is seen without the digest.
     pos = _unbound_span(bundle, members).start + offset
     mutated = bytearray(bundle)
     mutated[pos] = byte if byte is not None else ord("0") + (mutated[pos] - ord("0") + 1) % 10
     assert bytes(mutated) != bundle
-    assert rb.verify_bundle_bytes(bytes(mutated)).ok
+    assert negs(bytes(mutated)) == closed_world
     assert negs(bytes(mutated), expect_sha256=rb.sha256_hex(bundle)) == [rb.NEG_CHECKSUM]
+
+
+def _with_edited_manifest(members: dict[str, bytes], edit) -> bytes:
+    raw = json.dumps(edit(json.loads(members[MANIFEST_REL])), separators=(",", ":")).encode("utf-8")
+    return rb.encode_members(
+        {f"{STEM}/{rel}": raw if rel == MANIFEST_REL else content for rel, content in members.items()})
 
 
 @pytest.mark.parametrize(
     "edit",
     [
         lambda m: m,  # only the layout below changes
-        lambda m: {**m, "files": list(reversed(m["files"]))},
-        lambda m: {k: v for k, v in m.items() if k != "created_utc"},
-        lambda m: {**m, "note": "added"},
-        lambda m: {**m, "files": [{**e, "extra": 1} for e in m["files"]]},
+        lambda m: dict(reversed(m.items())),
+        lambda m: {**m, "files": [dict(reversed(e.items())) for e in m["files"]]},
+        lambda m: {**m, "created_utc": "2000-01-01T00:00:00Z"},
     ],
-    ids=["compact-layout", "entries-reordered", "created-utc-removed", "member-added", "entry-key-added"],
+    ids=["compact-layout", "members-reordered", "entry-keys-reordered", "another-freeze-time"],
 )
 def test_the_manifest_is_bound_only_where_the_verifier_reads_it(bundle, members, edit):
-    # Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check reads the manifest's
-    # artifact value and each files entry's path, sha256 and bytes. A self-consistent bundle
-    # whose manifest differs anywhere else verifies without a digest; the digest refuses it.
-    # A stricter verifier changes this test together with the spec, never silently.
-    manifest = edit(json.loads(members[MANIFEST_REL]))
-    raw = json.dumps(manifest, separators=(",", ":")).encode("utf-8")
-    data = rb.encode_members({f"{STEM}/{rel}": raw if rel == MANIFEST_REL else content for rel, content in members.items()})
+    # Claim ceiling (ARCHIVE_CONFORMANCE): the closed-world check fixes the manifest's member
+    # names, its artifact value and the entries with their order. A self-consistent bundle whose
+    # manifest differs in the freeze time, the order of members or the layout verifies without a
+    # digest; the digest refuses it. A stricter verifier changes this test together with the spec.
+    data = _with_edited_manifest(members, edit)
     assert data != bundle
     assert rb.verify_bundle_bytes(data).ok
     assert negs(data, expect_sha256=rb.sha256_hex(bundle)) == [rb.NEG_CHECKSUM]
+
+
+SCHEMA_FAIL, SCHEMATRON_FAIL = "NEG.ARCHIVE.SCHEMA_FAIL", "NEG.ARCHIVE.SCHEMATRON_FAIL"
+
+
+@pytest.mark.parametrize(
+    ("edit", "want"),
+    [
+        (lambda m: {**m, "note": "reviewed and approved"}, SCHEMA_FAIL),
+        (lambda m: {**m, "files": [{**m["files"][0], "mode": "0755"}] + m["files"][1:]}, SCHEMA_FAIL),
+        (lambda m: {k: v for k, v in m.items() if k != "created_utc"}, SCHEMA_FAIL),
+        (lambda m: {**m, "created_utc": None}, SCHEMA_FAIL),
+        (lambda m: {**m, "created_utc": "2026-12-26"}, SCHEMA_FAIL),
+        (lambda m: {**m, "created_utc": "2026-02-29T00:00:00Z"}, SCHEMA_FAIL),
+        (lambda m: {**m, "files": list(reversed(m["files"]))}, SCHEMATRON_FAIL),
+        (lambda m: {**m, "files": m["files"][1:] + m["files"][:1]}, SCHEMATRON_FAIL),
+    ],
+    ids=["member-added", "entry-key-added", "created-utc-removed", "created-utc-null", "created-utc-date",
+         "created-utc-no-day", "entries-reversed", "entry-moved"],
+)
+def test_manifest_statements_nobody_reads_are_refused(tmp_path, members, edit, want):
+    """A note or another order in a bundled manifest used to verify, although no hash bound it."""
+    assert negs(_with_edited_manifest(members, edit)) == [want]
+    # The freeze gate applies the same rule to the manifest of the repository.
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps(edit(json.loads(members[MANIFEST_REL]))), encoding="utf-8")
+    assert rb.freeze_manifest.verify_manifest(str(path), str(ROOT)) == [want]
+    assert {SCHEMA_FAIL, SCHEMATRON_FAIL} <= severity_mapping.NON_DOWNGRADABLE
+
+
+def test_manifests_of_earlier_releases_have_the_required_form():
+    paths = sorted((ROOT / "artifacts").glob("FREEZE_MANIFEST_v*.json"))
+    assert len(paths) >= 4
+    for path in paths:
+        assert rb.freeze_manifest.manifest_form(json.loads(path.read_text(encoding="utf-8"))) == []
 
 
 def test_oversized_archive_is_refused_without_parsing(monkeypatch, bundle):

@@ -1,0 +1,75 @@
+{
+  "name": "prov_derivation_cycle",
+  "inputs": {
+    "prov": {
+      "entities": [
+        {
+          "id": "entity:a",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        },
+        {
+          "id": "entity:b",
+          "kind": "file",
+          "hash": null,
+          "location_ref": null
+        }
+      ],
+      "activities": [
+        {
+          "id": "activity:x",
+          "kind": "step",
+          "start_utc": null,
+          "end_utc": null,
+          "tool_version": null
+        }
+      ],
+      "agents": [
+        {
+          "id": "agent:ark",
+          "kind": "tool",
+          "name": "ARK",
+          "version": null
+        }
+      ],
+      "edges": [
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:a",
+          "dst": "activity:x"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:b",
+          "dst": "activity:x"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:x",
+          "dst": "agent:ark"
+        },
+        {
+          "type": "wasDerivedFrom",
+          "src": "entity:a",
+          "dst": "entity:b"
+        },
+        {
+          "type": "wasDerivedFrom",
+          "src": "entity:b",
+          "dst": "entity:a"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT_WITH_NOTES",
+    "neg_ids": [
+      "NEG.PROV.DERIVATION_CYCLE"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "negative"
+  ]
+}

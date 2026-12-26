@@ -1,5 +1,6 @@
 from __future__ import annotations
 import math
+import numbers
 from dataclasses import dataclass
 from typing import Any, Dict, List, Tuple
 
@@ -55,13 +56,14 @@ def _validate_expr_shape(expr: Any, rule_id: str|None, issues: List[RuleIssue]) 
         _validate_expr_shape(value, rule_id, issues)
 
 def _is_numeric_literal(x: Any) -> bool:
-    # bool is an int subclass in Python, but JSON true/false are not numbers.
-    if isinstance(x, bool) or not isinstance(x, (int, float)):
+    # bool is an int subclass in Python, but JSON true/false are not numbers. Number is the
+    # abstract type, so a value of a numeric library counts like the int or float it stands for.
+    if isinstance(x, bool) or not isinstance(x, numbers.Number):
         return False
     try:
         # JSON integers are unbounded; one beyond double range is not comparable.
         return math.isfinite(float(x))
-    except OverflowError:
+    except (OverflowError, TypeError, ValueError):
         return False
 
 def _collect_metric_refs(expr: Any, out: set[str]) -> None:
@@ -74,26 +76,41 @@ def _collect_metric_refs(expr: Any, out: set[str]) -> None:
     elif _is_metric_ref(expr):
         out.add(expr)
 
+def _number(value: Any) -> float:
+    return int(value) if isinstance(value, numbers.Integral) else float(value)
+
+def _comparable(a: float, b: float) -> Tuple[float, float]:
+    """Two integers as they are, everything else as doubles.
+
+    A double stands for every number that rounds to it. Compared exactly with an integer, ``1e23`` would
+    differ from 10**23, and one value written in two notations would escape ``eq``.
+    """
+    if isinstance(a, int) and isinstance(b, int):
+        return a, b
+    try:
+        return float(a), float(b)
+    except OverflowError:  # an integer beyond every double: larger or smaller than any of them
+        return a, b
+
 def _resolve_operand(x: Any, metrics: Dict[str, float], baseline: Dict[str, float]) -> float:
     if _is_numeric_literal(x):
-        return float(x)
+        return _number(x)
     if isinstance(x, str):
         if x.startswith("baseline.METRIC."):
             key = x[len("baseline."):]
             if key not in baseline:
                 raise KeyError(f"Missing baseline metric: {key}")
-            return float(baseline[key])
+            return _number(baseline[key])
         if x.startswith("METRIC."):
             if x not in metrics:
                 raise KeyError(f"Missing metric: {x}")
-            return float(metrics[x])
+            return _number(metrics[x])
     raise TypeError(f"Invalid operand: {x!r}")
 
 def _eval_expr(expr: Dict[str, Any], metrics: Dict[str, float], baseline: Dict[str, float]) -> bool:
     op, value = next(iter(expr.items()))
     if op in ALLOWED_COMPARISONS:
-        a = _resolve_operand(value[0], metrics, baseline)
-        b = _resolve_operand(value[1], metrics, baseline)
+        a, b = _comparable(*(_resolve_operand(operand, metrics, baseline) for operand in value))
         return {"gt": a > b, "ge": a >= b, "lt": a < b, "le": a <= b, "eq": a == b, "ne": a != b}[op]
     if op == "all":
         return all(_eval_expr(v, metrics, baseline) for v in value)
@@ -117,7 +134,7 @@ def validate_rule_structure(rule: Dict[str, Any], known_metrics: set[str], known
     _validate_expr_shape(rule["when"], rule_id, issues)
     refs: set[str] = set()
     _collect_metric_refs(rule["when"], refs)
-    for ref in refs:
+    for ref in sorted(refs):
         if ref.startswith("baseline.METRIC."):
             key = ref[len("baseline."):]
             if key not in known_baseline_metrics:
@@ -137,6 +154,19 @@ def validate_rule_structure(rule: Dict[str, Any], known_metrics: set[str], known
             issues.append(RuleIssue("NEG.CONTRADICTION.INVALID_STRUCTURE", str(e), rule_id))
     return issues
 
+def _unusable_values(rule: Dict[str, Any], metrics: Dict[str, float], baseline: Dict[str, float]) -> List[RuleIssue]:
+    """An issue for every referenced metric whose value is no finite number.
+
+    Every comparison with NaN except ``ne`` is false, so a rule on such a value would stay silent and read
+    like one that looked and found nothing. All references count, not only those evaluation reaches. The rule
+    is evaluated all the same: an infinite error that exceeds its limit must not lose the hit to the issue.
+    """
+    refs: set[str] = set()
+    _collect_metric_refs(rule["when"], refs)
+    values = {ref: baseline[ref[len("baseline."):]] if ref.startswith("baseline.") else metrics[ref] for ref in refs}
+    return [RuleIssue("NEG.CONTRADICTION.TYPE_MISMATCH", f"Value of {ref} is not a finite number", rule["rule_id"])
+            for ref in sorted(refs) if not _is_numeric_literal(values[ref])]
+
 def evaluate_rules(rules: List[Dict[str, Any]], metrics: Dict[str, float], baseline: Dict[str, float]) -> Tuple[List[RuleHit], List[RuleIssue]]:
     hits: List[RuleHit] = []
     issues: List[RuleIssue] = []
@@ -150,6 +180,7 @@ def evaluate_rules(rules: List[Dict[str, Any]], metrics: Dict[str, float], basel
         issues.extend(rule_issues)
         if rule_issues:
             continue
+        issues.extend(_unusable_values(rule, metrics, baseline))
         try:
             if _eval_expr(rule["when"], metrics, baseline):
                 hits.append(RuleHit(rule["rule_id"], rule["neg_id"], rule["severity"], rule["summary"]))
