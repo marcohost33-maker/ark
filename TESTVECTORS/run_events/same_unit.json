@@ -1,0 +1,47 @@
+{
+  "name": "run_events_same_unit",
+  "inputs": {
+    "plan_events": {
+      "threshold": 0.5,
+      "hysteresis_delta": 0.1,
+      "min_duration": 2,
+      "t_unit": "ms"
+    },
+    "events": {
+      "t_unit": "ms",
+      "t_grid": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "score": [
+        0.0,
+        0.9,
+        0.9,
+        0.9,
+        0.0
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "windows": [
+        {
+          "t_start": 1,
+          "t_end": 3,
+          "t_exit_detected": 4,
+          "support_count": 3
+        }
+      ]
+    }
+  },
+  "tags": [
+    "event",
+    "run",
+    "positive"
+  ]
+}

@@ -34,7 +34,7 @@ def _gate(report: dict, name: str) -> dict:
 
 def _assert_consistent(report: dict) -> None:
     gates = report["gate_results"]
-    assert [g["gate"] for g in gates] == [*vr.RUN_GATES, *vr.FOREIGN_GATES]
+    assert [g["gate"] for g in gates] == list(vr.GATES)
     for gate in gates:
         assert (gate["result"] == "FAIL") == bool(gate["neg_ids"]), gate
     found = {neg for key in FINDINGS for neg in report[key]}
@@ -103,6 +103,7 @@ TRIGGERS = {
     "NEG.BASELINE.INVALID_CREATED_UTC": _baseline(created_utc="2026-12-22"),
     "NEG.BASELINE.REGISTRY_MISMATCH": _baseline(metric_snapshot={"METRIC.x": 1.6}),
     "NEG.BASELINE.MULTIPLE_MATCHES": _baseline(plan={"baseline_id": "BASE_2"}, baseline_id="BASE_2"),
+    "NEG.EVENT.NOT_EVALUABLE": _put("kernel.plan.json", payload={"events": {}}),
     "NEG.ROOT.UNKNOWN_METHOD": _put("kernel.plan.json", payload={"root": {"METHOD": "newton"}}),
 }
 
@@ -491,7 +492,7 @@ def _ambient(source: str) -> set:
 def test_the_gate_reads_the_clock_only_for_created_utc():
     """`hash()` of a string differs per process, a clock or the environment per call."""
     decision = ("validate_run", "kernel_hash", "ark_json", "ark_semver", "severity_mapping", "contradiction_rules",
-                "provenance_validate", "event_hysteresis", "ark_time")
+                "provenance_validate", "event_hysteresis", "ark_time", "ark_number", "calibration")
     found = {name: _ambient((ROOT / "TOOLS" / f"{name}.py").read_text(encoding="utf-8")) for name in decision}
     assert found.pop("validate_run") == {"now"}
     assert not any(found.values()), found

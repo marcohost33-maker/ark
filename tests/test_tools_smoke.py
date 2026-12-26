@@ -16,6 +16,7 @@ def test_all_documented_tools_import() -> None:
         "severity_mapping",
         "root_finding",
         "contradiction_rules",
+        "calibration",
     ):
         importlib.import_module(module_name)
 

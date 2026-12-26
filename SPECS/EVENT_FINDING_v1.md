@@ -1,5 +1,5 @@
 # EVENT_FINDING_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: DRAFT
 
 Two-stage event finding:
@@ -7,6 +7,7 @@ Two-stage event finding:
 2. boundary refinement
 
 Policy fields:
+- threshold
 - debounce_n
 - min_support
 - min_duration
@@ -45,5 +46,26 @@ machine before `min_support` and `min_duration` are applied.
   boundary is then that sample.
 
 Not part of the tool: `debounce_n` (no function reads it), `xtol` and `rtol` (parameters of the root finder).
-The run gate does not evaluate events (`REPORTING_POLICY_v1`): no spec says yet where a run states its
-threshold.
+
+## Events of a run (normative)
+A run states its event parameters in `kernel.plan.json` as `payload.events`; the series is `t_grid` and `score` in
+the payload of `kernel.events.json`. If the plan has `payload.events`, the run gate evaluates the series with
+`find_events` and reports the findings above. A caller of the tool who states the same numbers gets the same
+findings; a JSON number with a fraction or an exponent is a double (`KERNEL_CONTENT_HASH_v1`).
+
+| Member of `payload.events` | Value |
+|---|---|
+| `threshold`, `hysteresis_delta` | number; required |
+| `min_support` | integer >= 1; default 2 |
+| `min_duration`, `merge_gap`, `model_tol` | number >= 0; default 0 |
+| `t_unit` | unit of `min_duration` and `merge_gap`, a non-empty string; optional |
+
+- **Units.** `payload.t_unit` of `kernel.events.json` is the unit of `t_grid`. The two `t_unit` must be the same
+  string, or both absent. Nothing is converted: 5 in `ms` against times in `s` would answer a question nobody asked.
+- **`NEG.EVENT.NOT_EVALUABLE`** (HARD_FAIL): the plan asks for an evaluation that cannot be made. `payload.events` is
+  no object, lacks a required member or has another member than those above (it would be ignored without notice,
+  `debounce_n` included), a value is unusable (see `HYSTERESIS_FSM_v1`, "Numbers"), the units differ, or `t_grid` and
+  `score` are not two non-empty lists of the same length.
+- If the plan or `kernel.events.json` cannot be read, the kernel gates say REJECT and `events` is `NOT_EVALUATED`.
+- Without `payload.events` nothing is evaluated, and the report says so (`NOT_APPLICABLE`). That is not "no event":
+  `windows` is then `null`, not an empty list. A series without parameters is no finding.

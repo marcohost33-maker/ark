@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
@@ -107,7 +107,7 @@ therefore needs a consumer migration plan and owner approval.
 
 ## 6. Current state (2026-12-26)
 `v1.1.0` (commit `6019b44`, 2026-11-22) and `v1.2.0` (commit `39d752b`, 2026-12-05) are tagged and
-released, so both are closed (section 5, step 5). `VERSION` is `1.3.0` as a release candidate: MINOR
-because of new NEG IDs, new flags, filled `gate_results`, tightened checks and three
-verdict-loosenings (`CHANGELOG.md`). Releasing it (merging, then pushing the tag `v1.3.0`) is the
-owner's decision.
+released, so both are closed (section 5, step 5). `1.3.0` (commit `7f13c83`)
+is complete but not tagged. `VERSION` is `1.4.0` as a release candidate: MINOR because of a new NEG ID,
+a new tool and tightened checks (`CHANGELOG.md`). Releasing either (pushing the tag `v<VERSION>` on its
+commit) is the owner's decision.

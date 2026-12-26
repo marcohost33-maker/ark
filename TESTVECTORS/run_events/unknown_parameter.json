@@ -1,0 +1,41 @@
+{
+  "name": "run_events_unknown_parameter",
+  "inputs": {
+    "plan_events": {
+      "threshold": 0.5,
+      "hysteresis_delta": 0.1,
+      "min_duration": 2,
+      "debounce_n": 3
+    },
+    "events": {
+      "t_grid": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "score": [
+        0.0,
+        0.9,
+        0.9,
+        0.9,
+        0.0
+      ]
+    }
+  },
+  "expected": {
+    "status": "REJECT",
+    "neg_ids": [
+      "NEG.EVENT.NOT_EVALUABLE"
+    ],
+    "outputs": {
+      "windows": null
+    }
+  },
+  "tags": [
+    "event",
+    "run",
+    "negative"
+  ]
+}

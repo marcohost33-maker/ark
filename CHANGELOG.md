@@ -10,6 +10,33 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.4.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new NEG ID, one new tool, one new schema, the gate `events`
+of the run gate. No verdict-loosening, no new flag, no changed default or exit code, no existing schema changed.
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: a plan with `payload.events`. The member was ignored; now its events are evaluated and
+  `NEG.EVENT.*` counts. A producer who uses the name for something else gets `NEG.EVENT.NOT_EVALUABLE`. Runs without
+  the member keep their verdict; their gate `events` says `NOT_APPLICABLE` instead of `NOT_EVALUATED`.
+- `event_hysteresis`: a `min_support` that is no integer (`1.5`, `inf`, `True`) is a `ValueError`.
+
+### Added
+- The run gate evaluates events. A plan states threshold, `hysteresis_delta` and the optional parameters in
+  `payload.events` (`SPECS/EVENT_FINDING_v1.md`, "Events of a run"); the gate `events` of the report lists windows and
+  findings. Every vector in `TESTVECTORS/event/` gives the same status as a run. New vectors: `TESTVECTORS/run_events/`.
+- `NEG.EVENT.NOT_EVALUABLE` (HARD_FAIL): the plan asks for an evaluation that cannot be made. Unknown parameters are
+  refused, not ignored. `t_unit` of plan and series must agree: a `min_duration` of 0.005 (seconds) against
+  times in milliseconds would let every event pass without a notice.
+- `TOOLS/calibration.py` with `SCHEMAS/calibration_report.schema.json`: reliability curve, ECE, MCE and Brier score in exact
+  fractions, with the bin limits fixed in `SPECS/CALIBRATION_v1.md`; the bin-free split of the Brier score into
+  miscalibration, discrimination and uncertainty, and Spiegelhalter's z. `NEG.CALIB.` is reserved for limits on them.
+- `TOOLS/ark_number.py`: the reading of a number as an exact fraction, moved out of `event_hysteresis` for both tools.
+
+### Changed
+- `validate_run` imports `event_hysteresis` and `ark_number`. Whoever copies single files of `TOOLS/` needs them too.
+- `examples/minimal_run` states event parameters; its kernel set digest changed.
+
 ## [1.3.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** New NEG IDs, three new flags, one new tool, one new
@@ -268,6 +295,7 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
-[1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
+[1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...HEAD
+[1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...7f13c83
 [1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

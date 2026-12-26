@@ -1,5 +1,5 @@
 # HYSTERESIS_FSM_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: DRAFT
 
 State machine:
@@ -20,4 +20,5 @@ Recommended semantics:
   are formed and compared exactly on these values. In binary arithmetic `0.1 + 0.2` lies above `0.3` and
   `0.3 - 0.1` below `0.2`: a sample on the threshold was missed, a window of exactly `min_duration` dropped.
 - Refused with an error, never read as "no event": a value that is not a finite number (also a boolean or a
-  string), a `Decimal` outside the range of a double, times that do not strictly increase, `theta` or `delta` that is not finite, `delta < 0`.
+  string), a `Decimal` outside the range of a double, times that do not strictly increase, `theta` or `delta` that is not finite,
+  `delta < 0`, a `min_support` that is no integer or below 1 (`2.0` is the integer 2).

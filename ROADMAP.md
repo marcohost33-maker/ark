@@ -4,14 +4,14 @@
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.3.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 5 JSON-Schemas, 16 Specs,
-  6 deterministische Python-Validatoren (`validate_run`, `provenance_validate`, `event_hysteresis`,
-  `severity_mapping`, `root_finding`, `contradiction_rules`) + Integritäts-/Release-Tools
-  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `kernel_hash`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.3.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.3.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+- **v1.4.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 6 JSON-Schemas, 16 Specs,
+  7 deterministische Python-Werkzeuge (`validate_run`, `provenance_validate`, `event_hysteresis`,
+  `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`) + Integritäts-/Release-Tools
+  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `kernel_hash`, `release_sbom`, `release_bundle`,
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.4.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.4.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
-  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1054 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
+  aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1147 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
   zizmor Workflow-Audit (required) · Dependabot (github-actions, weekly, SHA-Pins).
 
@@ -120,12 +120,27 @@ Die neun Runden lagen nur lokal vor. Jeder Befund wurde am Stand `cc99af8` nachg
 - [x] Unabhängige Gegenprüfung des eigenen Stands vor dem Commit: 10 Befunde, alle behoben. Der schwerste war selbst eingebaut: Ganzzahl gegen Gleitkommazahl exakt verglichen, damit entging derselbe Wert in zwei Schreibweisen einer Regel. Reihenfolgeprüfung, `BOUNDARY_UNSTABLE`-Garantie und Zeitgrammatik hielten je zehntausenden Gegenbeispielen stand.
 - [x] Codex-Prüfung von PR #58: 2 Befunde, beide nachgestellt und behoben (`Decimal` wurde vor dem Vergleich gerundet; `--regenerate` liess die Länge `1.0` stehen). Die Suche nach Geschwistern fand den häufigeren Fall: `float32`-Messwerte verloren Fenster, die `main` fand. Jetzt jeder Zahltyp gegen Ganzzahlrechnung geprüft.
 - [x] Zweite unabhängige Prüfung: komplexe Zahlen und Zeitdauern mit Einheit (`timedelta64`) gelten weder in Regeln noch in Ereignisfenstern als Zahl; dritte Lockerung im CHANGELOG benannt.
-- [ ] **Ereignisse im Run-Gate:** `find_events` ist da, das Gate `events` bleibt `NOT_EVALUATED`. Es fehlt die Festlegung, wo ein Lauf Schwelle, `hysteresis_delta`, `model_tol`, `merge_gap` angibt (Vorschlag: `kernel.plan.json`, `payload.events`). Annahme: Lauf mit angehängtem Ereignis-Vektor ergibt denselben Status wie der Vektor.
-- [ ] **Payload-Verträge je Kernel** (R8/R9): erst Spec (Pflichtfelder je Rolle), dann Prüfung. Verschärfung; Kernel fremder Erzeuger vorher sichten.
-- [ ] **Kalibrierung** (`CALIBRATION_v1`: ECE, MCE, Brier): kein Werkzeug im Kern. Eine exakte Fassung liegt im lokalen Paket R3; Aufnahme braucht festgelegte Bin-Grenzen und eine NEG-ID-Regel.
+- [x] Ereignisse im Run-Gate, Kalibrierung: Phase 9.
+
+## Phase 9 — Ereignisse im Run-Gate, Kalibrierung (1.4.0, 2026-12-26)
+- [x] **Ereignisse im Run-Gate:** Der Plan nennt seine Parameter in `payload.events`, das Gate wertet `kernel.events.json` aus. Alle 8 Ereignis-Vektoren ergeben als Lauf denselben Status (Test). Unbrauchbare Parameter, Einheiten oder Messreihen sind `NEG.EVENT.NOT_EVALUABLE` mit Grund, nie „kein Ereignis“.
+- [x] **Einheiten** (Transfer aus R10): Plan und Messreihe nennen dieselbe `t_unit` oder beide keine. Umgerechnet wird nichts.
+- [x] **Kalibrierung:** `TOOLS/calibration.py`. Bin-Grenzen in `CALIBRATION_v1` festgelegt (rechts geschlossen wie Guo et al. und scikit-learn; gleiche Prognosen bleiben zusammen wie in R3), Name der Metrik trägt die Bins, `NEG.CALIB.` für Grenzwerte. Gegengerechnet: 20 Einstellungen aus R3 bruchgleich, scikit-learn 1.10.0 bis 1e-15.
+- [x] Dazu ohne Bins: Zerlegung des Brier-Scores nach Dimitriadis et al. 2021 und Spiegelhalters z. ECE hängt an der Wahl der Bins; mit einem Bin ist das R3-Beispiel perfekt kalibriert.
+- [ ] Bootstrap-Intervalle (in `CALIBRATION_v1` empfohlen): brauchen Zufallszahlen, also nicht in `TOOLS/`. Offen, ob ein Skript ausserhalb des Kerns dazugehört.
+
+| ChatGPT-Runden R10, R11 | Am Kern | Ergebnis |
+|---|---|---|
+| Abstände ohne Umrechnung der Einheit verglichen (R10) | Kern kannte keine Einheit | `t_unit`, siehe oben |
+| Beispielpipeline: Exit 0 bei REJECT, positiver Status neben Provenienz-Befund (R11) | bestätigt an `cc99af8` | behoben mit `7f13c83` (Phase 8) |
+| Steigung als Bool, unbestätigter Planschritt (R11) | kein Vertrag verletzt | Payload-Verträge, siehe unten |
+| 3D-Geometrie, DDE-/USK-Belege (R10, R11) | ausserhalb des Kerns | nicht übernommen |
+
+- [ ] **Übrige Payload-Verträge je Kernel** (R8/R9/R11): Das Gate liest `root`, `baseline_id`, `baseline_version`, `events` im Plan, `t_grid`, `score`, `t_unit` in den Ereignissen und die Baseline-Felder; alles andere ist frei. Erst Spec (Pflichtfelder je Rolle), dann Prüfung. Verschärfung; Kernel fremder Erzeuger vorher sichten.
+- [ ] **Widerspruchsregeln im Run-Gate:** nächster Kandidat, weil Metriken jetzt entstehen. Zu klären: Regeln vom Empfänger (wie `--baseline-registry`), nicht aus dem Lauf, sonst wählt der Erzeuger seine eigenen Grenzen.
 
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `main`. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf dem Merge von Phase 9. Ohne Tag für 1.3.0 gehen beide als 1.4.0 hinaus. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - Unabhängiges `gh attestation verify` für `v1.1.0`/`v1.2.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.

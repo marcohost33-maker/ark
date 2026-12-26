@@ -26,6 +26,7 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
 import ark_time  # the one date-time grammar (RFC 3339)
 import contradiction_rules
+import event_hysteresis
 import kernel_hash
 from ark_semver import SEMVER_RE
 from severity_mapping import classify_neg_id, is_non_downgradable
@@ -61,13 +62,19 @@ FAIL = "FAIL"
 NOT_VERIFIED = "NOT_VERIFIED"
 NOT_APPLICABLE = "NOT_APPLICABLE"
 NOT_EVALUATED = "NOT_EVALUATED"
-RUN_GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
-             "plan.baseline", "baseline.registry", "report.schema")
+# In this order in every report.
+GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "kernel.set", "plan.root_method",
+         "plan.baseline", "baseline.registry", "report.schema", "registry.contracts", "events", "metrics",
+         "contradictions", "provenance")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
-FOREIGN_GATES = ("registry.contracts", "events", "metrics", "contradictions", "provenance")
+FOREIGN_GATES = ("registry.contracts", "metrics", "contradictions", "provenance")
 
 # BASELINE_POLICY_v1, "Required fields".
 BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
+
+# EVENT_FINDING_v1, "Events of a run": member of payload.events -> parameter of find_events.
+EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_support": "min_support",
+                    "min_duration": "min_duration", "merge_gap": "merge_gap", "model_tol": "model_tol"}
 
 
 class PolicyError(ValueError):
@@ -315,6 +322,38 @@ def load_baseline_registry(path):
     return validate_baseline_registry(doc)
 
 
+def check_events(stated, series):
+    """``(neg_ids, members)`` of the evaluation that ``payload.events`` of the plan asks for (EVENT_FINDING_v1).
+
+    ``stated`` is that object, ``series`` the payload of ``kernel.events.json``; ``members`` are those of the gate.
+    """
+    try:
+        if not isinstance(stated, dict) or not isinstance(series, dict):
+            raise ValueError("payload.events of the plan and the payload of kernel.events.json must be objects")
+        unknown = sorted(stated.keys() - EVENT_PARAMETERS.keys() - {"t_unit"})
+        if unknown:
+            raise ValueError(f"unknown parameter(s): {', '.join(unknown)}")
+        missing = [name for name in ("threshold", "hysteresis_delta") if name not in stated]
+        if missing:
+            raise ValueError(f"missing parameter(s): {', '.join(missing)}")
+        units = [holder["t_unit"] for holder in (stated, series) if "t_unit" in holder]
+        if units and not (len(units) == 2 and isinstance(units[0], str) and units[0] and units[0] == units[1]):
+            raise ValueError("t_unit of the plan and of the series are not the same non-empty string")
+        t_grid, score = series.get("t_grid"), series.get("score")
+        if not (isinstance(t_grid, list) and t_grid and isinstance(score, list)):
+            raise ValueError("t_grid and score must be non-empty lists")
+        found = event_hysteresis.find_events(
+            t_grid, score, **{EVENT_PARAMETERS[name]: value for name, value in stated.items() if name != "t_unit"})
+    except ValueError as exc:
+        return ["NEG.EVENT.NOT_EVALUABLE"], {**_gate_members("events"), "reason": str(exc)}
+    return found.neg_ids, {
+        "reason": None,
+        "windows": [{"t_start": w.t_start, "t_end": w.t_end, "t_exit_detected": w.t_exit_detected,
+                     "support_count": w.support_count} for w in found.windows],
+        "findings": [{"neg_id": f.neg_id, "t": f.t, "detail": f.detail} for f in found.findings],
+    }
+
+
 REQUIRED_KERNEL_FILES = (
     "kernel.model.json", "kernel.plan.json", "kernel.events.json", "kernel.schema.json", "kernel.env.json",
 )
@@ -457,11 +496,12 @@ def _gate_members(name):
         "kernel.content_hash": {"verified": [], "mismatched": [], "not_verified": []},
         "kernel.set": {"digest": None},
         "baseline.registry": {"digest": None},
+        "events": {"reason": None, "windows": None, "findings": None},  # null: not evaluated, not "none found"
     }.get(name, {})
 
 
-def _foreign_gates():
-    return [_gate(name, NOT_EVALUATED) for name in FOREIGN_GATES]
+def _not_run(name):
+    return _gate(name, NOT_EVALUATED, **_gate_members(name))
 
 
 def _run_id(run_dir, _path=os.path):
@@ -557,7 +597,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     hashes = {}
     root_negs = []
     root_pinned = False
-    plan = baseline = None
+    plan = baseline = events = None
     for fn in names:
         if _is_kernel_name(fn):
             path = os.path.join(kernels_dir, fn)
@@ -580,6 +620,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
             found = found + hash_found
             if fn == "kernel.baseline.json":
                 baseline = obj
+            if fn == "kernel.events.json":
+                events = obj
             if fn == "kernel.plan.json":
                 plan = obj
                 payload = obj.get("payload") if isinstance(obj, dict) else None
@@ -595,12 +637,16 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     registry_negs = []
     if baseline_registry is not None and baseline_selected:
         registry_negs = check_baseline_registry(plan, baseline, hashes.get("kernel.baseline.json"), baseline_registry)
-    for neg in set_negs + baseline_negs + registry_negs:
+    # "The plan pins nothing" can only be said of a plan that was read.
+    plan_known, events_known = (isinstance(k, dict) and k.get("payload") is not None for k in (plan, events))
+    events_stated = plan_known and isinstance(plan["payload"], dict) and "events" in plan["payload"]
+    event_negs, event_members = [], _gate_members("events")
+    if events_stated and events_known:  # without a series the kernel gates have already said REJECT
+        event_negs, event_members = check_events(plan["payload"]["events"], events["payload"])
+    for neg in set_negs + baseline_negs + registry_negs + event_negs:
         route(neg)
 
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
-    # "The plan pins nothing" can only be said of a plan that was read.
-    plan_known = isinstance(plan, dict) and plan.get("payload") is not None
     # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
     gate_results.append(_gate(
         "kernel.structure",
@@ -626,7 +672,12 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         else PASS if baseline_selected else NOT_APPLICABLE, registry_negs,
         digest=None if baseline_registry is None else _document_digest(baseline_registry)))
     gate_results.append(_gate("report.schema", PASS))
-    gate_results.extend(_foreign_gates())
+    gate_results.append(_gate(
+        "events",
+        FAIL if event_negs else NOT_EVALUATED if not plan_known or events_stated and not events_known
+        else PASS if events_stated else NOT_APPLICABLE, event_negs, **event_members))
+    gate_results.extend(_not_run(name) for name in FOREIGN_GATES)
+    gate_results.sort(key=lambda gate: GATES.index(gate["gate"]))
 
     if hard_fail:
         report["status"] = "REJECT"
@@ -640,7 +691,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     except ValidationError:
         report["status"] = "REJECT"
         report["hard_fail"].append("NEG.REPORT.SCHEMA_INVALID")
-        gate_results[RUN_GATES.index("report.schema")] = _gate(
+        gate_results[GATES.index("report.schema")] = _gate(
             "report.schema", FAIL, ["NEG.REPORT.SCHEMA_INVALID"])
     return report
 
@@ -665,16 +716,15 @@ def policy_unreadable_report(run_dir, source="run"):
         "known_issues": [],
         "metrics": [],
         # No check of the run itself was done, and the report says so.
-        "gate_results": [_gate(name, PASS if name == "report.schema" else NOT_EVALUATED, **_gate_members(name))
-                         for name in RUN_GATES] + _foreign_gates(),
+        "gate_results": [_gate(name, PASS) if name == "report.schema" else _not_run(name) for name in GATES],
     }
-    report["gate_results"][RUN_GATES.index("policy")] = _gate(
+    report["gate_results"][GATES.index("policy")] = _gate(
         "policy", FAIL, [POLICY_UNREADABLE], source=source, digest=None)
     try:
         report_schema_validator().validate(report)
     except ValidationError:
         report["hard_fail"].append("NEG.REPORT.SCHEMA_INVALID")
-        report["gate_results"][RUN_GATES.index("report.schema")] = _gate(
+        report["gate_results"][GATES.index("report.schema")] = _gate(
             "report.schema", FAIL, ["NEG.REPORT.SCHEMA_INVALID"])
     return report
 

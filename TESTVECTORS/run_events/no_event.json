@@ -1,0 +1,38 @@
+{
+  "name": "run_events_no_event",
+  "inputs": {
+    "plan_events": {
+      "threshold": 0.5,
+      "hysteresis_delta": 0.1,
+      "min_duration": 2
+    },
+    "events": {
+      "t_grid": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "score": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "outputs": {
+      "windows": []
+    }
+  },
+  "tags": [
+    "event",
+    "run",
+    "positive"
+  ]
+}

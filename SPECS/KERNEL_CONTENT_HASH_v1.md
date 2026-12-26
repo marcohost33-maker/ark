@@ -1,5 +1,5 @@
 # KERNEL_CONTENT_HASH_v1
-Version: 1.3.0
+Version: 1.4.0
 Status: DRAFT
 
 Every kernel object carries `content_hash` (`docs/API.md`, `SPECS/BASELINE_POLICY_v1.md`). Up to

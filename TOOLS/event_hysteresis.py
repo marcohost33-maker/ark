@@ -6,12 +6,11 @@ their binary roundings: ``0.1 + 0.2`` is ``0.3`` here, so a sample that lies on 
 """
 from __future__ import annotations
 
-import math
-import numbers
 from dataclasses import dataclass
-from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Iterable, List, Optional
+
+from ark_number import exact
 
 NO_BRACKET = "NEG.EVENT.NO_BRACKET"
 BOUNDARY_UNSTABLE = "NEG.EVENT.BOUNDARY_UNSTABLE"
@@ -48,44 +47,6 @@ class EventReport:
         return sorted({f.neg_id for f in self.findings})
 
 
-def _shortest(value: Any, number: float) -> Fraction:
-    """The shortest decimal that reads back as ``value``, in its own format or as a double.
-
-    For the floating-point types of numeric libraries. 0.7 in single precision is 0.699999988 as a double,
-    but it states 0.7. Their own ``str`` is not used: a print option of the library can shorten it.
-    """
-    exact = number if number == value else Fraction(*map(int, value.as_integer_ratio()))
-    for digits in range(40):  # 36 identify every value of the widest format, IEEE quadruple precision
-        text = f"{exact:.{digits}e}"
-        if float(text) == value or type(value)(text) == value:
-            return Fraction(text)
-    raise ValueError("no decimal reads back as the value")
-
-
-def _exact(value: Any, name: str) -> Fraction:
-    """The value a number states, without rounding it first: of a double the shortest decimal that reads back as it."""
-    # The abstract types: an integer of a numeric library is exact too, its boolean is no number.
-    if isinstance(value, bool) or not isinstance(value, numbers.Number):
-        raise ValueError(f"{name} is not a finite number")
-    try:
-        if isinstance(value, numbers.Integral):  # by its index: a NumPy timedelta64 is registered here, but has a unit
-            return Fraction(value.__index__())
-        if isinstance(value, numbers.Rational):  # int(), because the integers of a library can overflow
-            return Fraction(int(value.numerator), int(value.denominator))
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError
-        if isinstance(value, float):
-            return Fraction(float.__repr__(value))
-        if isinstance(value, Decimal):
-            if value and not number:  # 1E-999999999 written out would fill the memory
-                raise ValueError
-            return Fraction(value)
-        return _shortest(value, number)
-    except (TypeError, ValueError, OverflowError, AttributeError):
-        raise ValueError(f"{name} is not a finite number in the range of a double") from None
-
-
 @dataclass(frozen=True)
 class _Candidate:
     start: int
@@ -116,22 +77,20 @@ def _scan(t_grid: Iterable[float], score: Iterable[float], threshold: float, del
     ts, ss = list(t_grid), list(score)
     if len(ts) != len(ss):
         raise ValueError("t_grid and score length mismatch")
-    theta, band = _exact(threshold, "threshold"), _exact(delta, "delta")
-    shortest, tol = _exact(min_duration, "min_duration"), _exact(model_tol, "model_tol")
+    theta, band = exact(threshold, "threshold"), exact(delta, "delta")
+    shortest, tol = exact(min_duration, "min_duration"), exact(model_tol, "model_tol")
     # A negative delta inverts the band (enter below exit) and is not hysteresis.
     if band < 0:
         raise ValueError("delta must be >= 0")
-    if not min_support >= 1:
-        raise ValueError("min_support must be >= 1")
     if shortest < 0:
         raise ValueError("min_duration must be >= 0")
     if tol < 0:
         raise ValueError("model_tol must be >= 0")
-    times = [_exact(t, f"t_grid[{i}]") for i, t in enumerate(ts)]
+    times = [exact(t, f"t_grid[{i}]") for i, t in enumerate(ts)]
     for i in range(1, len(times)):
         if not times[i - 1] < times[i]:
             raise ValueError(f"t_grid is not strictly increasing at index {i}")
-    values = [_exact(s, f"score[{i}]") for i, s in enumerate(ss)]
+    values = [exact(s, f"score[{i}]") for i, s in enumerate(ss)]
 
     enter, leave = theta + band, theta - band
     candidates: List[_Candidate] = []
@@ -160,10 +119,18 @@ def _scan(t_grid: Iterable[float], score: Iterable[float], threshold: float, del
     return _Scan(ts, times, candidates, unstable, open_start)
 
 
+def _support(min_support: Any) -> int:
+    count = exact(min_support, "min_support")
+    if count < 1 or count.denominator != 1:
+        raise ValueError("min_support must be an integer >= 1")
+    return int(count)
+
+
 def hysteresis_windows(t_grid: Iterable[float], score: Iterable[float], threshold: float, delta: float,
                        min_support: int = 2, min_duration: float = 0.0) -> List[EventWindow]:
     """The windows alone. What they leave open is in :func:`find_events`."""
-    return _scan(t_grid, score, threshold, delta, min_support, min_duration, 0).windows(min_support)
+    support = _support(min_support)
+    return _scan(t_grid, score, threshold, delta, support, min_duration, 0).windows(support)
 
 
 def find_events(t_grid: Iterable[float], score: Iterable[float], threshold: float, delta: float,
@@ -174,13 +141,14 @@ def find_events(t_grid: Iterable[float], score: Iterable[float], threshold: floa
     ``model_tol`` is the largest error a score may carry, ``merge_gap`` the pause up to which two
     windows may be one event. No finding changes a window: nothing is merged, moved or restored.
     """
-    gap_limit = _exact(merge_gap, "merge_gap")
+    gap_limit = exact(merge_gap, "merge_gap")
     if gap_limit < 0:
         raise ValueError("merge_gap must be >= 0")
-    scan = _scan(t_grid, score, threshold, delta, min_support, min_duration, model_tol)
+    support = _support(min_support)
+    scan = _scan(t_grid, score, threshold, delta, support, min_duration, model_tol)
     ts, times = scan.times, scan.exact_times
     findings: List[EventFinding] = []
-    if _exact(delta, "delta") <= _exact(model_tol, "model_tol"):
+    if exact(delta, "delta") <= exact(model_tol, "model_tol"):
         findings.append(EventFinding(
             HYSTERESIS_REQUIRED, None, "delta does not exceed model_tol: a constant signal can enter and leave"))
     for i in scan.unstable:
@@ -198,4 +166,4 @@ def find_events(t_grid: Iterable[float], score: Iterable[float], threshold: floa
             findings.append(EventFinding(
                 MERGE_AMBIGUOUS, ts[c.start], "within merge_gap of the window before, dropped ones included"))
         previous = c
-    return EventReport(scan.windows(min_support), findings)
+    return EventReport(scan.windows(support), findings)

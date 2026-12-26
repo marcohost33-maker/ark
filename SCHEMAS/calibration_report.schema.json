@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schema://calibration_report.schema.json",
+  "type": "object",
+  "required": [
+    "type",
+    "n",
+    "bins",
+    "strategy",
+    "curve",
+    "metrics",
+    "spiegelhalter_z"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "ark.calibration.v1"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "bins": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "strategy": {
+      "type": "string",
+      "enum": [
+        "uniform",
+        "quantile"
+      ]
+    },
+    "curve": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "bin",
+          "count",
+          "positive",
+          "mean_p",
+          "rate",
+          "gap"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "bin": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "positive": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mean_p": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "gap": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "required": [
+        "METRIC.brier",
+        "METRIC.brier_mcb",
+        "METRIC.brier_dsc",
+        "METRIC.brier_unc"
+      ],
+      "minProperties": 6,
+      "maxProperties": 6,
+      "additionalProperties": false,
+      "patternProperties": {
+        "^METRIC\\.(brier|brier_mcb|brier_dsc|brier_unc|(ece|mce)_(uniform|quantile)_[1-9][0-9]*)$": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "allOf": [
+        {
+          "not": {
+            "propertyNames": {
+              "not": {
+                "pattern": "^METRIC\\.ece_"
+              }
+            }
+          }
+        },
+        {
+          "not": {
+            "propertyNames": {
+              "not": {
+                "pattern": "^METRIC\\.mce_"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "spiegelhalter_z": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  }
+}
