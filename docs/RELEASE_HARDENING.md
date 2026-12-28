@@ -121,8 +121,12 @@ python "ark/ARK-Core_v${V}_freeze/TOOLS/freeze_manifest.py"
 Limits (stated, not solved here):
 - Step 3 proves the bundle is canonical and consistent with its own manifest, not who made
   it. Authenticity rests on step 1 (or on a digest obtained from a trusted channel).
-- No tag has been pushed yet, so step 1 has never run against a real attestation; the first
-  release must exercise it, including a negative probe (wrong repo, wrong ref, altered byte).
+- Step 1 was run independently on 2026-12-28 (gh 2.92.0, Windows) for `v1.1.0` (bundle `5d5c4e90...`) and `v1.2.0`
+  (`3ee0d57e...`): exit 0 for the bundle and for four further release files each. Refused with exit 1: the ref of the
+  other tag, `ci.yml` instead of `release.yml` as signer workflow, another repository, one altered byte (also refused in
+  step 3, `NEG.ARCHIVE.CHECKSUM_FAIL`).
+- Run several `gh attestation verify` one after the other. Parallel calls disturbed each other in the shared TUF cache and
+  refused the genuine bundle as well.
 - On a private repository, attestation storage depends on the plan/settings (section 2).
 - The verifier bootstraps from somewhere: a trusted checkout, or the bundle's own copy
   after step 1 has established the bundle's origin.

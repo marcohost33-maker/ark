@@ -10,6 +10,27 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.5.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, one new schema, the gate `contradictions` of the run
+gate. No verdict-loosening, no verdict-tightening, no new NEG ID, no changed default or exit code, no existing schema changed.
+Without `--contradiction-rules` report and exit code are the same as in 1.4.0.
+
+### Added
+- `validate_run --contradiction-rules FILE` (API: `contradiction_rules`, `load_contradiction_rules`): the run gate evaluates rules
+  of its caller (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"). The report names their digest, every
+  `rule_id`, the findings and the values they refer to. The producer of a run cannot
+  - supply rules: a file in the run directory, or reached through a link stored there, is a tool error;
+  - soften them: the `policy.json` of the run has no effect on their findings, only a policy of the caller has;
+  - starve them: a rule whose metric is missing or no finite number counts with its own severity, like a hit;
+  - choose the limit: `baseline.METRIC.*` exists only for a baseline that `--baseline-registry` confirms.
+
+  A rule cannot report the IDs of other checks (`NEG.KERNEL.*` and the like).
+- `kernel.metrics.json`, an optional kernel: the metrics a run claims, as `payload.metric_snapshot`, in the form of a baseline. It is
+  covered by the kernel set digest. The gate does not recompute them.
+- `SCHEMAS/contradiction_rules.schema.json`, the closed format of the rule file. An unusable file is a tool error without a
+  report. Test vectors: `TESTVECTORS/run_rules/`.
+
 ## [1.4.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** One new NEG ID, one new tool, one new schema, the gate `events`
@@ -295,7 +316,8 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
-[1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...HEAD
+[1.5.0]: https://github.com/marcohost33-maker/ark/compare/ebdb976...HEAD
+[1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...ebdb976
 [1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...7f13c83
 [1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

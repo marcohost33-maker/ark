@@ -1,15 +1,15 @@
 # ARK-Core — Roadmap
 
-> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-26. Abgeleitet aus dem Freeze-Stand v1.0.5.
+> Initial-Draft (2026-06-02), Stand aktualisiert 2026-12-28. Abgeleitet aus dem Freeze-Stand v1.0.5.
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.4.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 6 JSON-Schemas, 16 Specs,
+- **v1.5.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 7 JSON-Schemas, 16 Specs,
   7 deterministische Python-Werkzeuge (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`) + Integritäts-/Release-Tools
   (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `kernel_hash`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.4.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.4.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.5.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.5.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
   aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1147 passed, 2 skipped** (lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
@@ -64,7 +64,8 @@
 - [x] ARK-R8-004: Closed-World-Prüfung des ausgelieferten Bundles, getrennt von der bewusst selektiven Freeze-Policy: `release_bundle.py --verify` (eigener strikter Parser, kein `tarfile` auf fremden Bytes; Re-Encoding muss die Eingabe bytegenau ergeben). Negativmatrix in `tests/test_release_bundle.py` (Links, fremde/fehlende Dateien, Metadaten, Pfade, Casing, Anhänge, jede geprüfte Ein-Byte-Änderung); Konsumenten-Probe: prüfen → entpacken → entpackte Tools laufen → Rebuild bytegleich.
 - [x] Falsifikation R8-004 am Kopf `ff29b7a` (2026-11-20): ein Bundle-Manifest mit doppeltem JSON-Key (zweites `files`/`artifact`) wurde akzeptiert — Python liest den letzten Wert, andere Parser den ersten (Parser-Differenzial im Closed-World-Verifier). Jetzt I-JSON (RFC 7493) im Bundle-Verifier, im Build und im Freeze-Gate: Duplikat-Keys und `NaN`/`Infinity` -> `NEG.ARCHIVE.MANIFEST_MISMATCH`; Freeze-Gate verweigert auch ein Nicht-Objekt (vorher `AttributeError`). Member-Pfade: `COM0`/`LPT0` reserviert (OneDrive/SharePoint). 11 neue Tests, alle am alten Kopf rot. Verschärfung = MINOR (deckt sich mit dem fälligen 1.1.0).
 - [x] Selbstkritik #45 (2026-11-20): Duplikat-Keys galten nur für das Manifest; `validate_run` (Kernel/Policy), `release_gate`, `release_sbom` lasen weiter lax, und RFC 7493 verbietet zusätzlich Surrogate/Nicht-Zeichen (auch escaped). Jetzt **eine** JSON-Grammatik `TOOLS/ark_json.py` (I-JSON, stdlib, Muster `ark_semver`) für alle Entscheidungspfade; Struktur-Test verbietet `json.load(s)` sonst in `TOOLS/`. Abbildung auf bestehende IDs (`NEG.KERNEL.UNREADABLE`, `NEG.POLICY.UNREADABLE`, `NEG.ARCHIVE.MANIFEST_MISMATCH`), keine neue NEG-ID. 32 Tests, 9/9 Mutanten erkannt. Vertrag: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md` „Input grammar“.
-- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar; echte Tag-Läufe mit Attestation gibt es seit `v1.1.0`/`v1.2.0`): unabhängiges `gh attestation verify` inkl. Negativprobe (falsches Repo/Ref, verändertes Byte); Attestation-Speicher für das private Repo; geschützte Tags/Ruleset. Owner-/Vero-Schritte, Ablauf in `docs/RELEASE_HARDENING.md` §3a.
+- [x] ARK-R8-001, unabhängige Prüfung (Vero, 2026-12-28, gh 2.92.0, Windows): `gh attestation verify` für `v1.1.0` (Bundle `5d5c4e90…`) und `v1.2.0` (`3ee0d57e…`) mit `--signer-workflow` release.yml, `--source-ref` des Tags und `--deny-self-hosted-runners`: rc 0, je vier weitere Release-Dateien rc 0. Negativproben rc 1: Ref des anderen Tags (die Meldung nennt beide), Workflow `ci.yml` statt `release.yml` (`v1.2.0`, sonst gleicher Aufruf), fremdes Repo (HTTP 404), ein geändertes Byte (HTTP 404; `release_bundle.py --verify` meldet dazu `NEG.ARCHIVE.CHECKSUM_FAIL`). Aufrufe nacheinander, siehe `docs/RELEASE_HARDENING.md` §3a.
+- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar): geschützte Tags/Ruleset. Owner-Schritt.
 - [ ] Wheel/sdist auf einem Index: weiterhin Owner-Entscheid (braucht importierbaren Paketnamen/Layout = Public-Surface-Entscheid; wäre zusätzliches Subject, kein Ersatz).
 - [ ] ARK-R8-005 echter Consumer-Receipt DDE→ARK→USK — Owner-Entscheid / Cross-Repo.
 
@@ -137,12 +138,21 @@ Die neun Runden lagen nur lokal vor. Jeder Befund wurde am Stand `cc99af8` nachg
 | 3D-Geometrie, DDE-/USK-Belege (R10, R11) | ausserhalb des Kerns | nicht übernommen |
 
 - [ ] **Übrige Payload-Verträge je Kernel** (R8/R9/R11): Das Gate liest `root`, `baseline_id`, `baseline_version`, `events` im Plan, `t_grid`, `score`, `t_unit` in den Ereignissen und die Baseline-Felder; alles andere ist frei. Erst Spec (Pflichtfelder je Rolle), dann Prüfung. Verschärfung; Kernel fremder Erzeuger vorher sichten.
-- [ ] **Widerspruchsregeln im Run-Gate:** nächster Kandidat, weil Metriken jetzt entstehen. Zu klären: Regeln vom Empfänger (wie `--baseline-registry`), nicht aus dem Lauf, sonst wählt der Erzeuger seine eigenen Grenzen.
+- [x] Widerspruchsregeln im Run-Gate: Phase 10.
+
+## Phase 10 — Widerspruchsregeln im Run-Gate (1.5.0, 2026-12-28)
+Leitfrage: Wie kann der Erzeuger eines Laufs einer Regel entgehen, die der Empfänger stellt? Vertrag: `SPECS/CONTRADICTION_RULES_DSL_v1.md`, „Rules in the run gate“.
+- [x] **Regeln nur vom Empfänger** (`--contradiction-rules`), mit Digest im Report. Eine Regeldatei aus dem Lauf, auch über einen Link, ist ein Werkzeugfehler.
+- [x] **Metriken haben einen Ort:** `kernel.metrics.json`, `payload.metric_snapshot`, dieselbe Form wie in der Baseline und vom Kernel-Set-Digest gedeckt. Sie sind Angaben des Erzeugers, nicht nachgerechnet; der Report sagt das (`origin: claimed`, Gate `metrics` bleibt `NOT_EVALUATED`). Verworfen: ein Mitglied in `kernel.events.json` (zwei Rollen in einer Datei, der Name kann bei fremden Erzeugern belegt sein).
+- [x] **Weglassen lohnt sich nicht:** Eine nicht auswertbare Regel zählt mit ihrer eigenen Schwere. Mit der Tabelle wäre eine HARD-Regel durch eine fehlende Metrik zu REVIEW geworden.
+- [x] **`policy.json` des Laufs wirkt nicht auf Regelbefunde**, nur `--policy` des Empfängers.
+- [x] **Grenze aus der Baseline nur mit `--baseline-registry`**, sonst liefert der Erzeuger sie selbst.
+- [ ] `--baseline-registry` nimmt weiter eine Datei aus dem Lauf an (die Spec nennt das wertlos). Ablehnen wie bei den Regeln wäre eine Verschärfung (MINOR), Owner-Entscheid.
+- [ ] Metriken nachrechnen (z. B. Kalibrierung aus den Rohpaaren): braucht einen Payload-Vertrag für die Rohdaten.
 
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf dem Merge von Phase 9. Ohne Tag für 1.3.0 gehen beide als 1.4.0 hinaus. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf `ebdb976` und 1.5.0 auf dem Merge von Phase 10. Ohne die früheren Tags geht alles als 1.5.0 hinaus. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
-- Unabhängiges `gh attestation verify` für `v1.1.0`/`v1.2.0` inkl. Negativprobe (falsches Ref, verändertes Byte): braucht einen Rechner mit Sigstore-Zugang (in der Cloud-Umgebung gesperrt), Ablauf `docs/RELEASE_HARDENING.md` §3a.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).
 - `--strict-exit` als Default (#37, Schritt 2): erst wenn alle Aufrufer (CI, USK-Adapter, Skripte) migriert sind; offen, ob REVIEW CI rot färben soll.

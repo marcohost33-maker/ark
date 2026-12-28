@@ -1,5 +1,5 @@
 # BASELINE_POLICY_v1
-Version: 1.4.0
+Version: 1.5.0
 Status: DRAFT
 
 Baselines are explicit artifacts stored as `kernel.baseline.json`.

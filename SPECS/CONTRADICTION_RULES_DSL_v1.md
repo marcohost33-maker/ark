@@ -1,5 +1,5 @@
 # CONTRADICTION_RULES_DSL_v1
-Version: 1.4.0
+Version: 1.5.0
 Status: DRAFT
 
 Whitelist-based JSON DSL.

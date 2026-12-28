@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.4.0
+Version: 1.5.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
@@ -105,9 +105,9 @@ therefore needs a consumer migration plan and owner approval.
    bundle and are never regenerated. The first later change to a frozen file starts the next
    version (steps 1-2) before or in the same pull request; step 3 then applies to that version.
 
-## 6. Current state (2026-12-26)
+## 6. Current state (2026-12-28)
 `v1.1.0` (commit `6019b44`, 2026-11-22) and `v1.2.0` (commit `39d752b`, 2026-12-05) are tagged and
 released, so both are closed (section 5, step 5). `1.3.0` (commit `7f13c83`)
-is complete but not tagged. `VERSION` is `1.4.0` as a release candidate: MINOR because of a new NEG ID,
-a new tool and tightened checks (`CHANGELOG.md`). Releasing either (pushing the tag `v<VERSION>` on its
+and `1.4.0` (commit `ebdb976`) are complete but not tagged. `VERSION` is `1.5.0` as a release candidate: MINOR because of
+a new flag and a new schema (`CHANGELOG.md`). Releasing any of them (pushing the tag `v<VERSION>` on its
 commit) is the owner's decision.
