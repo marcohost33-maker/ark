@@ -10,7 +10,7 @@ Reports must be self-validated against JSON Schema before a run is considered fi
 
 CLI exit codes (validate_run):
 - Default: 0 whenever a report was written, whatever its status; 1 when the policy cannot
-  be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the baseline registry cannot be used (no report), the report
+  be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the baseline registry or the contradiction rules cannot be used (no report), the report
   or its path on stdout cannot be written, or the validator fails internally (no report); 2 on a command-line
   usage error.
 - Whenever no report is written, an older report at the output path is removed where the
@@ -27,7 +27,7 @@ CLI exit codes (validate_run):
 - Opt-in `--strict-exit` (issue #37): the exit code carries the verdict.
   - 0 = ACCEPT or ACCEPT_WITH_NOTES
   - 1 = REJECT
-  - 2 = tool error: policy not established (report still written, fail-closed), baseline registry not usable (no report), report or
+  - 2 = tool error: policy not established (report still written, fail-closed), baseline registry or contradiction rules not usable (no report), report or
     stdout not writable, internal failure (no report), or a command-line usage error (argparse's own code)
   - 3 = REVIEW
 - Any status outside the gate_report status enum maps to 1 (fail-closed).
@@ -44,7 +44,8 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 | `kernel.files`, `kernel.structure`, `kernel.content_hash`, `kernel.set`, `plan.root_method`, `plan.baseline`, `baseline.registry` | 1 validate kernels |
 | `events` | 3 event detection, if the plan states `payload.events` (`SPECS/EVENT_FINDING_v1.md`) |
 | `report.schema` | 9 self-schema validation |
-| `registry.contracts`, `metrics`, `contradictions`, `provenance` | 2 and 4-6, performed by other tools |
+| `contradictions` | 5 contradiction scan, if the caller supplies rules (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate") |
+| `registry.contracts`, `metrics`, `provenance` | 2, 4 and 6, performed by other tools |
 
 Report generation (8) is the act of writing the report. Each entry has
 `gate`, `result` and `neg_ids` (sorted, unique); `policy` adds `source` (`caller`: `--policy` or the
@@ -56,7 +57,9 @@ adds `ignored` (entries of `kernels/` that are no kernel files and were not open
 `digest` (string or `null`), `events` adds `windows` (list of `t_start`, `t_end`, `t_exit_detected`,
 `support_count`), `findings` (list of `neg_id`, `t`, `detail`) and `reason` (why nothing could be evaluated); all three
 are `null` if nothing was evaluated, except `reason` with `NEG.EVENT.NOT_EVALUABLE`. `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
-`null`). In file names and `run_id`, code points that
+`null`). `contradictions` adds, only if the caller supplied rules and they were evaluated, `digest` (`jcs-sha256` of the rule
+document), `rules` (every `rule_id`, in the order of the file) and `findings` (list of `rule_id`, `neg_id`, `severity` as the rule
+states it, `detail`); without rules the entry has no further member. In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
 | `result` | Meaning |
@@ -65,8 +68,12 @@ I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) ar
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
 | `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no event parameters stated; no policy) |
-| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set` and `baseline.registry`: the caller supplies nothing) or it is another tool's step |
+| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`, `baseline.registry` and `contradictions`: the caller supplies nothing) or it is another tool's step |
 
+- `metrics` of the report lists the values that the caller's rules refer to, sorted by `name`: `name` as in the rule, `value`, and
+  `origin`: `claimed` (stated by the producer in `kernel.metrics.json`, not recomputed) or `registered` (from the baseline that
+  the caller's registry fixes). A value that is no finite number is not listed but a finding. Without rules the list is empty.
+  The gate `metrics` stays `NOT_EVALUATED`: no metric was computed.
 - The union of all `neg_ids` equals the findings of the report.
 - `ACCEPT` says nothing about a gate that is not `PASS`. A consumer that relies on a step requires
   `PASS` for that gate, and treats an absent gate like `NOT_EVALUATED`.

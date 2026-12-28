@@ -53,6 +53,17 @@ The conditions are in `SPECS/EVENT_FINDING_v1.md`. The run gate reports them if 
 `NEG.EVENT.NOT_EVALUABLE` is HARD_FAIL. A policy can soften all of them; since the producer of a run may write its
 `policy.json`, a caller who does not want that passes an own `--policy`.
 
+## Findings of the caller's rules
+With contradiction rules of the caller (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate") the run gate reports the
+`neg_id` of a rule, or `NEG.CONTRADICTION.UNKNOWN_METRIC`, `MISSING_BASELINE`, `TYPE_MISMATCH` or `EVAL_ERROR` for a rule that
+could not be evaluated properly. These findings differ from all others in two ways:
+- The severity is that of the rule, not that of the table above (`NEG.CALIB.` and `NEG.CONTRADICTION.` are SOFT_FAIL there).
+- Only a policy of the caller softens them. The `policy.json` of the run has no effect on them: it is written by the
+  producer the rules are meant for.
+
+A rule may use `NEG.CALIB.*`, `NEG.CONTRADICTION.*`, `NEG.DYN.*`, `NEG.METRIC.*` and `NEG.QA.*`. No other check of the run gate reports
+an ID from these namespaces, so the origin of a finding is never in doubt.
+
 ## NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
 The conditions are in `SPECS/PROVENANCE_MINIMAL_v1.md` and `SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports
 none of them.

@@ -12,6 +12,7 @@ Core kernels:
 - kernel.env
 - optional kernel.policy
 - optional kernel.baseline
+- optional kernel.metrics
 - optional kernel.known_issues
 - optional kernel.registry
 

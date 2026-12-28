@@ -42,7 +42,8 @@ All keys are optional. The document is validated **before use** and fails closed
 
 The policy cannot demand or drop the content-hash check either, nor the expected kernel set: `--require-content-hash` is a
 parameter of the caller, because the producer of a run writes `policy.json`
-(`SPECS/KERNEL_CONTENT_HASH_v1.md`).
+(`SPECS/KERNEL_CONTENT_HASH_v1.md`). The findings of the caller's contradiction rules (`--contradiction-rules`) are softened only by
+a policy of the caller, never by the `policy.json` of the run (`SPECS/CONTRADICTION_RULES_DSL_v1.md`).
 
 The policy does not select the root-finding method; that is pinned per run in
 `kernel.plan.json` (`payload.root.METHOD`, see `SPECS/ROOT_FINDING_v1.md`).

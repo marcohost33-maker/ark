@@ -67,7 +67,7 @@ GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "k
          "plan.baseline", "baseline.registry", "report.schema", "registry.contracts", "events", "metrics",
          "contradictions", "provenance")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
-FOREIGN_GATES = ("registry.contracts", "metrics", "contradictions", "provenance")
+FOREIGN_GATES = ("registry.contracts", "metrics", "provenance")
 
 # BASELINE_POLICY_v1, "Required fields".
 BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
@@ -76,6 +76,10 @@ BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
 EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_support": "min_support",
                     "min_duration": "min_duration", "merge_gap": "merge_gap", "model_tol": "model_tol"}
 
+# CONTRADICTION_RULES_DSL_v1, "Rule file": levels of objects and lists. Far below what any interpreter can recurse into.
+MAX_RULES_DEPTH = 40
+_BY_SEVERITY = ("WARNING", "SOFT_FAIL", "HARD_FAIL")
+
 
 class PolicyError(ValueError):
     """Raised when a policy document is structurally invalid (fail-closed)."""
@@ -83,6 +87,10 @@ class PolicyError(ValueError):
 
 class RegistryError(ValueError):
     """Raised when the caller's baseline registry cannot be used. Never a skipped check."""
+
+
+class RulesError(ValueError):
+    """Raised when the caller's contradiction rules cannot be used. Never a skipped check."""
 
 
 def utc_now():
@@ -354,6 +362,92 @@ def check_events(stated, series):
     }
 
 
+def _nests_deeper(value, limit):
+    level = [value]
+    for _ in range(limit):
+        level = [member for holder in level if isinstance(holder, (dict, list))
+                 for member in (holder.values() if isinstance(holder, dict) else holder)]
+    return any(isinstance(member, (dict, list)) for member in level)
+
+
+def _metric_refs(rule):
+    refs = set()
+    contradiction_rules._collect_metric_refs(rule["when"], refs)
+    return sorted(refs)
+
+
+def validate_contradiction_rules(rules):
+    """Validate a parsed rule document (CONTRADICTION_RULES_DSL_v1, "Rule file"); raise ``RulesError``."""
+    try:
+        if _nests_deeper(rules, MAX_RULES_DEPTH):
+            raise ValueError(f"more than {MAX_RULES_DEPTH} levels of objects and lists")
+        kernel_hash.digest(rules)  # the report states it; also refuses what is no finite number
+        validate_json_against_schema(
+            rules, os.path.join(os.path.dirname(__file__), "..", "SCHEMAS", "contradiction_rules.schema.json"))
+    except ValidationError as exc:
+        raise RulesError(f"contradiction rules: {exc.json_path}: {exc.message}")
+    except (ValueError, RecursionError) as exc:
+        raise RulesError(f"contradiction rules: {exc}")
+    seen = set()
+    for rule in rules["rules"]:
+        if rule["rule_id"] in seen:
+            raise RulesError(f"contradiction rules: rule_id {rule['rule_id']} is used twice")
+        seen.add(rule["rule_id"])
+        if not any(ref.startswith("METRIC.") for ref in _metric_refs(rule)):
+            raise RulesError(f"contradiction rules: {rule['rule_id']} refers to no metric of the run")
+    return rules
+
+
+def load_contradiction_rules(path, run_dir=None):
+    """Load + validate a rule file. Raises ``RulesError``, with ``run_dir`` also for a file that belongs to the run."""
+    try:
+        if run_dir is not None and _report_directory(run_dir, os.path.join(path, ""))[1]:
+            raise OSError("the file lies in the run directory")
+        doc = read_json(path)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise RulesError(f"contradiction rules unreadable ({path}): {type(exc).__name__}: {exc}")
+    return validate_contradiction_rules(doc)
+
+
+def _metric_snapshot(kernel):
+    payload = kernel.get("payload") if isinstance(kernel, dict) else None
+    found = payload.get("metric_snapshot") if isinstance(payload, dict) else None
+    return found if isinstance(found, dict) else None
+
+
+def check_contradictions(rules, metrics, baseline):
+    """``(findings, used)`` of the caller's ``rules``.
+
+    ``metrics`` and ``baseline`` are metric snapshots, ``None`` if there is none a rule may use. ``used``: the values the
+    rules refer to, for ``report["metrics"]``. A finding of a rule that could not be evaluated carries the
+    severity of the rule too: a producer must not gain from leaving a metric out.
+    """
+    absent = {}
+    if metrics is None:
+        absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the run has no kernel.metrics.json with a payload.metric_snapshot"
+    if baseline is None:
+        absent["NEG.CONTRADICTION.MISSING_BASELINE"] = "; the gates plan.baseline and baseline.registry are not both PASS"
+    findings, used = [], {}
+    for rule in rules["rules"]:
+        # Only what this rule names: the producer decides how many metrics there are.
+        own, base = {}, {}
+        for ref in _metric_refs(rule):
+            name = ref.removeprefix("baseline.")
+            values, source, origin = (own, metrics, "claimed") if name == ref else (base, baseline, "registered")
+            if source is not None and name in source:
+                values[name] = source[name]
+                if contradiction_rules._is_numeric_literal(source[name]):
+                    used[ref] = {"name": ref, "value": source[name], "origin": origin}
+        hits, issues = contradiction_rules.evaluate_rules([rule], own, base)
+        found = [(hit.neg_id, hit.summary) for hit in hits]
+        # A failed evaluation only repeats the unusable value, with the text the producer put there.
+        found += [(issue.code, issue.message + absent.get(issue.code, "")) for issue in issues
+                  if len(issues) == 1 or issue.code != "NEG.CONTRADICTION.EVAL_ERROR"]
+        findings += [{"rule_id": rule["rule_id"], "neg_id": neg_id, "severity": rule["severity"], "detail": detail}
+                     for neg_id, detail in found]
+    return findings, [used[ref] for ref in sorted(used)]
+
+
 REQUIRED_KERNEL_FILES = (
     "kernel.model.json", "kernel.plan.json", "kernel.events.json", "kernel.schema.json", "kernel.env.json",
 )
@@ -526,7 +620,8 @@ def _run_id(run_dir, _path=os.path):
     return kernel_hash.printable(_path.basename(_path.normpath(raw)))
 
 
-def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None):
+def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None,
+                 contradiction_rules=None):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -537,14 +632,17 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
 
     ``baseline_registry`` is the caller's parsed list of the baselines that count
     (``SCHEMAS/baseline_registry.schema.json``). ``RegistryError`` if it is malformed.
+
+    ``contradiction_rules`` is the caller's parsed rule document (``SCHEMAS/contradiction_rules.schema.json``).
+    ``RulesError`` if it is malformed.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
     if baseline_registry is not None:
         validate_baseline_registry(baseline_registry)
+    if contradiction_rules is not None:
+        validate_contradiction_rules(contradiction_rules)
     policy, policy_source = _resolve_policy(run_dir, policy)
-    known_issue_ids = policy.get("known_issues", [])
-    waived_issue_ids = policy.get("waivers", [])
     hard_fail = []
     soft_fail = []
     warnings = []
@@ -562,8 +660,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "gate_results": gate_results,
     }
 
-    def route(neg_id):
-        cls = classify_neg_id(neg_id, policy, known_issue_ids, waived_issue_ids)
+    def route(neg_id, levers=policy):
+        cls = classify_neg_id(neg_id, levers, levers.get("known_issues", []), levers.get("waivers", []))
         if cls == "HARD_FAIL":
             hard_fail.append(neg_id)
         elif cls == "SOFT_FAIL":
@@ -597,7 +695,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     hashes = {}
     root_negs = []
     root_pinned = False
-    plan = baseline = events = None
+    plan = baseline = events = metrics = None
     for fn in names:
         if _is_kernel_name(fn):
             path = os.path.join(kernels_dir, fn)
@@ -622,6 +720,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
                 baseline = obj
             if fn == "kernel.events.json":
                 events = obj
+            if fn == "kernel.metrics.json":
+                metrics = obj
             if fn == "kernel.plan.json":
                 plan = obj
                 payload = obj.get("payload") if isinstance(obj, dict) else None
@@ -645,6 +745,24 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         event_negs, event_members = check_events(plan["payload"]["events"], events["payload"])
     for neg in set_negs + baseline_negs + registry_negs + event_negs:
         route(neg)
+
+    contradictions = _not_run("contradictions")
+    if contradiction_rules is not None:
+        # A baseline the caller did not register is a limit the producer chose.
+        registered = baseline_registry is not None and baseline_selected and not baseline_negs + registry_negs
+        findings, report["metrics"] = check_contradictions(
+            contradiction_rules, _metric_snapshot(metrics), _metric_snapshot(baseline) if registered else None)
+        severities = {}
+        for found in findings:
+            severities[found["neg_id"]] = max(
+                severities.get(found["neg_id"], "WARNING"), found["severity"], key=_BY_SEVERITY.index)
+        # The caller's rule states the severity, and only the caller's own policy can change it.
+        levers = policy if policy_source == "caller" else {}
+        for neg, severity in severities.items():
+            route(neg, {**levers, "severity_overrides": {neg: severity, **levers.get("severity_overrides", {})}})
+        contradictions = _gate("contradictions", FAIL if findings else PASS, severities, findings=findings,
+                               digest=_document_digest(contradiction_rules),
+                               rules=[rule["rule_id"] for rule in contradiction_rules["rules"]])
 
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
     # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
@@ -676,6 +794,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "events",
         FAIL if event_negs else NOT_EVALUATED if not plan_known or events_stated and not events_known
         else PASS if events_stated else NOT_APPLICABLE, event_negs, **event_members))
+    gate_results.append(contradictions)
     gate_results.extend(_not_run(name) for name in FOREIGN_GATES)
     gate_results.sort(key=lambda gate: GATES.index(gate["gate"]))
 
@@ -853,7 +972,7 @@ def main(argv=None):
 
     0: a report was written (whatever its status). 1: the policy could not be
     established -- a REJECT report with ``NEG.POLICY.UNREADABLE`` was written --
-    the report itself could not be written, or the validator failed internally
+    the caller's registry or rules are unusable, the report itself could not be written, or the validator failed internally
     (e.g. a missing schema file; no report is written). 2: argparse usage error.
     When no report is written, a stale report at the output path is removed
     where possible; if it cannot be removed either (read-only or locked file on
@@ -905,6 +1024,13 @@ def main(argv=None):
         help="Check the selected baseline against this list of registered baselines (id, version, content hash), "
         "taken from outside the run.",
     )
+    ap.add_argument(
+        "--contradiction-rules",
+        metavar="FILE",
+        default=None,
+        help="Evaluate these rules on the metrics the run claims in kernel.metrics.json "
+        "(SPECS/CONTRADICTION_RULES_DSL_v1.md). A file of the run is refused.",
+    )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -915,15 +1041,18 @@ def main(argv=None):
     try:
         try:
             registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry)
+            rules = None if args.contradiction_rules is None else load_contradiction_rules(
+                args.contradiction_rules, args.run)
             loaded_policy = load_policy(args.policy) if args.policy is not None else None
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
-                                  expect_kernel_set=args.expect_kernel_set, baseline_registry=registry)
+                                  expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,
+                                  contradiction_rules=rules)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")
             rc = tool_error
-    except RegistryError as exc:  # the caller's file, not the run: no verdict, and no older one either
+    except (RegistryError, RulesError) as exc:  # the caller's file, not the run: no verdict, and no older one either
         complain(f"validate_run: no report written: {exc}")
         _discard_stale_report(args.run, out)
         return tool_error

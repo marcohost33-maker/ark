@@ -36,8 +36,9 @@ the limits it is judged by. Without rules the gate `contradictions` is `NOT_EVAL
   other namespaces belong to the checks of ARK: a rule cannot report `NEG.KERNEL.*`. The codes this tool uses itself
   (`INVALID_STRUCTURE`, `UNKNOWN_OPERATOR`, `INVALID_SEVERITY`, `TYPE_MISMATCH`, `UNKNOWN_METRIC`, `MISSING_BASELINE`,
   `EVAL_ERROR` under `NEG.CONTRADICTION.`) are refused as well.
-- `when`: at most 16 nested expressions, no empty `all` or `any`, and at least one `METRIC.*` of the run. A rule that
-  looks at nothing of the run would pass for every run.
+- `when`: no empty `all` or `any`, and at least one `METRIC.*` of the run. A rule that looks at nothing of the run would
+  pass for every run.
+- The document nests at most 40 levels of objects and lists, itself included.
 - At least one rule. No rule is not "no contradiction".
 - The document has a canonical form (`KERNEL_CONTENT_HASH_v1`), so the report can always state its digest. An integer
   literal beyond 2^53 - 1 is therefore refused; `1e16` is a double and allowed.

@@ -17,14 +17,15 @@ else any WARNING / KNOWN_ISSUE / WAIVED_ISSUE -> `ACCEPT_WITH_NOTES`, else `ACCE
 validate_run(run_dir: str, policy: dict | None = None,
              require_content_hash: bool = False,
              expect_kernel_set: str | None = None,
-             baseline_registry: dict | None = None) -> dict      # gate report
+             baseline_registry: dict | None = None,
+             contradiction_rules: dict | None = None) -> dict    # gate report
 ```
 CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
-[--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE]`
+[--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE] [--contradiction-rules FILE]`
 (default output `DIR/reports/gate_report.json`, prints the path). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
-to the output path, #33), when the baseline registry cannot be used (no report), when the report or its
+to the output path, #33), when the baseline registry or the contradiction rules cannot be used (no report), when the report or its
 path on stdout cannot be written, or when the
 validator fails internally (e.g. a schema file is missing; traceback on stderr,
 no report). Exit 2 on a command-line usage error (argparse). A written report
@@ -43,7 +44,7 @@ elsewhere is written as it is; if that fails and it is a link, the older report 
 |---|---|
 | 0 | `ACCEPT` or `ACCEPT_WITH_NOTES` |
 | 1 | `REJECT` |
-| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), baseline registry not usable (no report), report or stdout not writable, internal failure (no report), or an argparse usage error |
+| 2 | tool error: policy not established (REJECT report with `NEG.POLICY.UNREADABLE` still written), baseline registry or contradiction rules not usable (no report), report or stdout not writable, internal failure (no report), or an argparse usage error |
 | 3 | `REVIEW` |
 
 2 is argparse's own usage-error code, so every "the tool did not run cleanly"
@@ -54,7 +55,8 @@ keep working; switching the default is a later, separate decision. `REVIEW` (exi
 a SOFT_FAIL finding on a selected baseline or on the events of the plan, `ACCEPT_WITH_NOTES` from a WARNING on
 events or a finding that a policy softens. A policy can soften `NEG.EVENT.*`, the SOFT_FAIL `NEG.BASELINE.*` and
 `NEG.BASELINE.INCOMPATIBLE_VERSION`; every other NEG ID of this tool is non-downgradable. The producer of a run may
-write its `policy.json`: a caller who does not want that passes an own `--policy`.
+write its `policy.json`: a caller who does not want that passes an own `--policy`. A finding of the caller's contradiction rules
+has the severity its rule states and is softened by the caller's policy only.
 
 Limits and caller rules:
 - Codes are produced by `main()`. A failure before it runs (interpreter cannot
@@ -83,6 +85,8 @@ A consumer that relies on unchanged kernels additionally passes `--require-conte
 requires `PASS` for the gate `kernel.content_hash` (below). That does not notice a kernel that was
 changed and hashed again, swapped with another or added. A consumer who knows from a trusted place
 which kernels to expect passes `--expect-kernel-set` (`SPECS/KERNEL_CONTENT_HASH_v1.md`, section 4).
+A consumer with limits of its own on the metrics passes `--contradiction-rules`; the values it judges are what the producer
+claims.
 A consumer that checks only the exit code of a call without `--strict-exit`
 fails open on REJECT. Making `--strict-exit` the default is a MAJOR change
 under `SPECS/VERSIONING_POLICY_v1.md` section 3 and an owner decision.
@@ -100,6 +104,10 @@ Of the payloads the gate reads only `root`, `baseline_id`, `baseline_version` an
 and `t_unit` of the events and the fields of a selected baseline. What else a producer writes there is not checked.
 `baseline_registry` is the parsed list of the baselines that count (`SCHEMAS/baseline_registry.schema.json`);
 `load_baseline_registry(path)` reads one. Both raise `RegistryError` (a `ValueError`) if it is not usable.
+`contradiction_rules` is the parsed rule document of the caller (`SCHEMAS/contradiction_rules.schema.json`), evaluated on
+`payload.metric_snapshot` of the optional `kernel.metrics.json`; `baseline.METRIC.*` needs a `baseline_registry` as well
+(`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"). `load_contradiction_rules(path, run_dir=None)` reads one; with
+`run_dir` it refuses a file that lies in the run or is reached through it. Both raise `RulesError` (a `ValueError`).
 `expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
 Policy: `policy=None` (no `--policy`) loads `run_dir/policy.json` if present, else `{}`; an
 explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
@@ -109,8 +117,10 @@ explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 `known_issues`, `metrics`, `gate_results`.
 `gate_results` names every catalog step with `PASS`, `FAIL`, `NOT_VERIFIED`, `NOT_APPLICABLE` or
 `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`, "Gate results"): `ACCEPT` covers only the gates
-that are `PASS`. Metrics, contradictions, provenance and registry are always
-`NOT_EVALUATED` here, because other tools check them. The gate `events` carries the windows and findings.
+that are `PASS`. Metrics, provenance and registry are always
+`NOT_EVALUATED` here, because other tools check them. The gate `events` carries the windows and findings. The gate
+`contradictions` is `NOT_EVALUATED` without rules of the caller; with them it names their digest, every `rule_id` and the findings,
+and `metrics` lists the values they refer to.
 `run_id` is the last component of `run_dir` under the host path semantics
 (`os.path.normpath`): trailing separators are ignored, so `run`, `run/` and, on
 Windows, `run\` name the same run (#34). An empty `run_dir` keeps an empty id and
@@ -129,6 +139,8 @@ is therefore REJECTed by the report schema.
 | `NEG.BASELINE.MULTIPLE_MATCHES` / `REGISTRY_MISMATCH` | only with `--baseline-registry` and a selected baseline: the plan's choice is ambiguous in the registry (HARD_FAIL) / the baseline is not registered or differs in version or content hash (SOFT_FAIL) |
 | `NEG.EVENT.NO_BRACKET` / `BOUNDARY_UNSTABLE` / `SHORT_WINDOW` / `HYSTERESIS_REQUIRED` / `MERGE_AMBIGUOUS` | only if the plan has `payload.events`: what the windows leave open (`SPECS/EVENT_FINDING_v1.md`); SOFT_FAIL for the first two, else WARNING |
 | `NEG.EVENT.NOT_EVALUABLE` | the plan has `payload.events`, but parameters, units or series cannot be used (HARD_FAIL); `reason` in the gate `events` says why |
+| `NEG.CALIB.*` / `CONTRADICTION.*` / `DYN.*` / `METRIC.*` / `QA.*` | only with `--contradiction-rules`: the `neg_id` of a rule whose `when` is true, with the severity of the rule |
+| `NEG.CONTRADICTION.UNKNOWN_METRIC` / `MISSING_BASELINE` / `TYPE_MISMATCH` / `EVAL_ERROR` | only with `--contradiction-rules`: a rule could not be evaluated properly (metric left out, no registered baseline, value no finite number); severity of the rule |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
 | `NEG.ROOT.UNKNOWN_METHOD` | `kernel.plan.json` pins a malformed or non-allowlisted root method |
 | `NEG.REPORT.SCHEMA_INVALID` | the report fails its own schema (forces `REJECT`) |
@@ -137,7 +149,8 @@ is therefore REJECTed by the report schema.
 **Errors.** `PolicyError` (fail-closed) for a missing/unreadable/malformed policy or a run dir that cannot be listed:
 unknown keys, override values outside {HARD_FAIL, SOFT_FAIL, WARNING}, non-string
 list entries, or any lever that names a non-downgradable id
-(`is_non_downgradable`: the NON_DOWNGRADABLE set or any `NEG.KERNEL.*`).
+(`is_non_downgradable`: the NON_DOWNGRADABLE set or any `NEG.KERNEL.*`). `RegistryError` and `RulesError` for an unusable
+registry or rule document.
 
 ---
 

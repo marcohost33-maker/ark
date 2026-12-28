@@ -38,7 +38,8 @@ For a selected baseline:
 | `NEG.BASELINE.INVALID_SELECTION_POLICY` | `selection_policy` is missing or empty; its content is not interpreted | SOFT_FAIL |
 | `NEG.BASELINE.INVALID_CREATED_UTC` | `created_utc` is not an RFC 3339 `date-time` | SOFT_FAIL |
 
-Not checked: whether the snapshot fits the run.
+Not checked: whether the snapshot fits the run. Rules of the caller can compare both
+(`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"), if the baseline is registered.
 
 ## Baseline registry
 "No in-place mutation" and "baseline drift requires new baseline_id or version bump" cannot be seen from one
