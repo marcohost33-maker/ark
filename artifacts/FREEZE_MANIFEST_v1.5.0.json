@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.5.0_freeze",
-  "created_utc": "2026-12-28T13:19:35.569948+00:00",
+  "created_utc": "2026-12-28T14:11:44.558357+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "5bf93b656b9a14cafce396d5d4d1e3028d6408eae1c16fbf1253bbaa1d5717ff",
-      "bytes": 27385
+      "sha256": "2e2c2ca22a11695296310c56e345b438c538fccde04861717d717a8e9e297b49",
+      "bytes": 28435
     },
     {
       "path": "LICENSE",
@@ -19,8 +19,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "d2947940d5f1c92680c10c0dac5683e0796144b0d85124595046c205bbdab554",
-      "bytes": 4357
+      "sha256": "4891d54b55d3126e6f4ecb1c38324246fecbdfed72fbc2f52dd2e2eba759685b",
+      "bytes": 4422
     },
     {
       "path": "SCHEMAS/baseline_registry.schema.json",
@@ -114,8 +114,8 @@
     },
     {
       "path": "SPECS/REPORTING_POLICY_v1.md",
-      "sha256": "071ccdb609e7d05ce05d66839c265e86ecdc25205302ff1493bbafc6bcde8082",
-      "bytes": 6329
+      "sha256": "d2830ccbd45ca7f7d350c88ef0cd55f88f08e81a72ff44d526f65174da6dda7d",
+      "bytes": 6602
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -413,6 +413,11 @@
       "bytes": 290
     },
     {
+      "path": "TOOLS/ark_cli.py",
+      "sha256": "8d52bca817a581a2c8593b41108880b6817aa5a1bd512776bd161b9871db0386",
+      "bytes": 1378
+    },
+    {
       "path": "TOOLS/ark_json.py",
       "sha256": "2cb2d1090363dbdaa4a4a5082649f6271f20b16c8efec81a02d81522243ae95e",
       "bytes": 5348
@@ -449,13 +454,13 @@
     },
     {
       "path": "TOOLS/freeze_manifest.py",
-      "sha256": "566b56e07b1280602c7d1582cbfeaaf90a54ee03118a506b83879d2dd062f93f",
-      "bytes": 14109
+      "sha256": "0877cd12d97cfb6ece2b44451ffc09e03bdfddac66903578be5cbb31d75561c8",
+      "bytes": 14161
     },
     {
       "path": "TOOLS/kernel_hash.py",
-      "sha256": "14a7bd4acb4280bcc4647d4cc93f5a6b4e477ebe8296bfb2ae2e70e9b33cc625",
-      "bytes": 12934
+      "sha256": "f4f6ecfac35f05f047acb39c3b2715a7f6b9c8bb13317f94901ea03c954a1c2a",
+      "bytes": 12990
     },
     {
       "path": "TOOLS/provenance_validate.py",
@@ -464,18 +469,18 @@
     },
     {
       "path": "TOOLS/release_bundle.py",
-      "sha256": "cc4c6224c9ea3ae7d1e6b7ecc9c1a306b8b028660d7f7880e4170776b1efddcd",
-      "bytes": 24055
+      "sha256": "198f9a31554f4b1c3e231f3d4d1588c44c8ceb41857710c527261fcab8600fba",
+      "bytes": 24127
     },
     {
       "path": "TOOLS/release_gate.py",
-      "sha256": "037307071b59a922fcc6498fbc9dd33f077d6b35cf84f9cd35a61e7c63d99712",
-      "bytes": 5099
+      "sha256": "8e384c5466ac9e9756b04f6f310cddda673cebd13ae3944f7f9b47970b7f2be0",
+      "bytes": 5155
     },
     {
       "path": "TOOLS/release_sbom.py",
-      "sha256": "8640b2c28b0aa161149ffdc14e0bcf4ad5e811dd08b85ff7015227ab643e6619",
-      "bytes": 10426
+      "sha256": "aa71efc85a2470576e8fbb8d325157ddfa00c8b903950a56eb70a268881a26d2",
+      "bytes": 10482
     },
     {
       "path": "TOOLS/root_finding.py",
@@ -489,13 +494,13 @@
     },
     {
       "path": "TOOLS/validate_run.py",
-      "sha256": "4ef549547d96feac1ad6d1a250cc8498926746ec0d7418efcf907736a8dac040",
-      "bytes": 53169
+      "sha256": "9978d86894e864a4ed83f3d09136dc8dcfcee374e225a1d21c768d7aae6fdd43",
+      "bytes": 54060
     },
     {
       "path": "TOOLS/version_bump.py",
-      "sha256": "1d425509bca9f1e79fcab3d8651521a3e42a7e6f8dfb277939c56f544a7e3d41",
-      "bytes": 21518
+      "sha256": "30486695dd992001524ddc500a891c5bbd03da0c6fb8e1eae0c21c14a0e284ec",
+      "bytes": 21574
     },
     {
       "path": "VERSION",
@@ -509,8 +514,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "8c685c9842a03655e25dd8c90c101c099cb4098e11576d662e73592229dfa066",
-      "bytes": 24562
+      "sha256": "5e3bd76facfcd70b0770413009de7e307761f9a146926469c4d8535eb375174f",
+      "bytes": 24942
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -613,6 +618,11 @@
       "bytes": 9232
     },
     {
+      "path": "tests/test_cli_once.py",
+      "sha256": "dcf05f849a4cc879341e5915e7688abfef296ee4f5a6b950806adb6008532119",
+      "bytes": 3844
+    },
+    {
       "path": "tests/test_event_findings.py",
       "sha256": "433fb38bd3be2cc89875569dddd5d7504e59ef646695441be54d594ce98ca363",
       "bytes": 13663
@@ -679,8 +689,8 @@
     },
     {
       "path": "tests/test_run_rules.py",
-      "sha256": "8b1460d184c1bad14804b44c44eb3b811d2952ed6549ce354712085516db22d6",
-      "bytes": 27727
+      "sha256": "872c544ef33705fc6f51a0302ed0278a588da9aaa56318ecb95498e293536dd4",
+      "bytes": 27722
     },
     {
       "path": "tests/test_schema_fixtures.py",
@@ -709,8 +719,8 @@
     },
     {
       "path": "tests/test_untrusted_run_dir.py",
-      "sha256": "01c31017a05ba6d2a8602aec0080db2f06b0a1785c3db1921b43edbb48902185",
-      "bytes": 16049
+      "sha256": "083a5b853bc14e4d3c31bb3bdb424392b49d6b3d45d63548afb8e3ed55239ec4",
+      "bytes": 22247
     },
     {
       "path": "tests/test_validate_run_hardening.py",

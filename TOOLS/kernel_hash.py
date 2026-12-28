@@ -16,7 +16,6 @@ does more only for a caller who got it from outside the run (``validate_run --ex
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import math
@@ -27,6 +26,7 @@ from typing import Any, Dict, Iterable, List, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 
 SCHEME = "jcs-sha256"
@@ -287,7 +287,7 @@ def _write(path: str, kernel: Dict[str, Any]) -> None:
 
 def main(argv: List[str] | None = None) -> int:
     """Exit 0 done / all verified, 1 a hash is not verified, 2 usage error, unusable file or stdout."""
-    ap = argparse.ArgumentParser(description="Compute, check or store the content_hash of kernels.")
+    ap = ark_cli.ArgumentParser(description="Compute, check or store the content_hash of kernels.")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="exit 1 unless every content_hash is verified")
     mode.add_argument("--write", action="store_true",

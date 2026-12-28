@@ -22,7 +22,7 @@ validate_run(run_dir: str, policy: dict | None = None,
 ```
 CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
 [--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE] [--contradiction-rules FILE]`
-(default output `DIR/reports/gate_report.json`, prints the path). Exit 0 when a
+(default output `DIR/reports/gate_report.json`, prints the path; with `--out /dev/stdout` prints the report alone). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
 to the output path, #33), when the baseline registry or the contradiction rules cannot be used (no report), when the report or its
@@ -34,8 +34,8 @@ the older report where possible; if it cannot be removed either (e.g. a read-onl
 or locked file on Windows), the old report stays in place and only the exit code
 signals the failure -- callers must check the exit code, not just the file.
 Inside the run directory (the default path) the report replaces whatever is stored under its name and
-no link is followed; a linked `reports/` is an error, and `reports/` must be writable. An `--out`
-elsewhere is written as it is; if that fails and it is a link, the older report behind it stays
+no link is followed, also if a link of the caller leads there; a linked `reports/` is an error, and `reports/` must be
+writable. An `--out` elsewhere is written as it is; if that fails and it is a link, the older report behind it stays
 (`SPECS/REPORTING_POLICY_v1.md`).
 
 `--strict-exit` (opt-in, #37) makes the exit code carry the verdict as well:
@@ -328,6 +328,11 @@ instant(text: str) -> tuple[int, str]   # orders exactly; raises ValueError
 ```
 Whole seconds since 0001-01-01T00:00:00Z and the digits of the fraction. Accepted form:
 `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`.
+
+## `ark_cli` — the one command-line parser
+
+`ArgumentParser` is `argparse.ArgumentParser`, except that an option with a value given a second time is a usage error (exit 2).
+argparse keeps the last value, so a check that the caller asked for would silently not run. Every tool uses it.
 
 ## `kernel_hash` — verifiable `content_hash` (RFC 8785)
 

@@ -15,7 +15,7 @@ Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack
   `event_hysteresis`, `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`;
   plus `freeze_manifest` (Integritäts-Tool, NG-002-Gate), `release_gate` + `ark_semver` (Tag-/SemVer-Gate),
   `kernel_hash` (prüfbarer `content_hash` je Kernel, RFC 8785 + SHA-256),
-  `ark_json` (eine JSON-Grammatik, I-JSON/RFC 7493), `ark_time` (eine Zeit-Grammatik, RFC 3339), `ark_number` (exakter Wert einer Zahl), `release_sbom` (Runtime- + Build-SBOM, ARK-R8-002),
+  `ark_json` (eine JSON-Grammatik, I-JSON/RFC 7493), `ark_time` (eine Zeit-Grammatik, RFC 3339), `ark_number` (exakter Wert einer Zahl), `ark_cli` (ein Parser für alle Aufrufe, kein Schalter doppelt), `release_sbom` (Runtime- + Build-SBOM, ARK-R8-002),
   `release_bundle` (Release-Bundle = attestiertes Software-Subject, Closed-World-Verifier, ARK-R8-001) und
   `version_bump` (Release-Ablauf VERSIONING_POLICY §5 als ein Befehl).
 - `requirements-runtime.txt` / `requirements-ci.txt` — Hash-Locks (sha256 je Artefakt), erzeugt aus

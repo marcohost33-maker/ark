@@ -37,7 +37,6 @@ Exit codes: 0 OK, 1 check failed, 2 usage error.
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import os
 import re
@@ -48,6 +47,7 @@ from typing import Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import freeze_manifest  # noqa: E402  (integrity gate, stdlib only)
 from ark_semver import SEMVER_RE, is_semver  # noqa: E402  (single SemVer grammar, stdlib only)
 from release_gate import ReleaseGateError, read_version  # noqa: E402
@@ -463,7 +463,7 @@ def _say(message: str, *, error: bool = False) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = ark_cli.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument(
@@ -479,14 +479,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     parser.add_argument("--extract", metavar="DIR", help="with --verify: unpack the accepted bundle below DIR")
     args = parser.parse_args(argv)
-    if args.extract and not args.verify:
+    if args.extract and args.verify is None:
         parser.error("--extract requires --verify")
     if args.sha256 and args.pin:
         parser.error("--sha256 cannot be combined with --pin")
     if args.sha256 and not _SHA256_RE.fullmatch(args.sha256.lower()):
         parser.error("--sha256 expects 64 hexadecimal digits")
 
-    if args.verify:
+    if args.verify is not None:
         try:
             data = read_bundle(Path(args.verify))
         except OSError as exc:

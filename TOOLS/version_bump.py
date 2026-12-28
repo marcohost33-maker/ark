@@ -44,7 +44,6 @@ Stdlib only. Exit codes: 0 bumped, 1 refused or failed, 2 usage error.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import re
@@ -55,6 +54,7 @@ from typing import AbstractSet, Dict, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar)
 from ark_semver import SEMVER_RE  # noqa: E402  (the one SemVer grammar)
 
@@ -405,7 +405,7 @@ def _restore(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = ark_cli.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("version", help="the new release version (strict SemVer 2.0.0, no 'v')")
     parser.add_argument("--root", default=str(TOOLS.parent))
     parser.add_argument("--check", action="store_true", help="only report lockstep drift against VERSION")

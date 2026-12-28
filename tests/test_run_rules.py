@@ -429,7 +429,7 @@ def test_the_file_that_is_read_is_the_file_that_was_judged(tmp_path, monkeypatch
     for file in (path, other):
         file.write_text(json.dumps(_rules()), encoding="utf-8")
     assert vr.load_contradiction_rules(str(path), str(run)) == _rules()
-    monkeypatch.setattr(vr, "_report_directory", lambda *_: (str(other), False))
+    monkeypatch.setattr(vr, "_report_path", lambda *_: (str(other), False))
     with pytest.raises(vr.RulesError, match="another file"):
         vr.load_contradiction_rules(str(path), str(run))
 

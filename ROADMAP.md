@@ -7,7 +7,7 @@
 - **v1.5.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 7 JSON-Schemas, 16 Specs,
   7 deterministische Python-Werkzeuge (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`) + Integritäts-/Release-Tools
-  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `kernel_hash`, `release_sbom`, `release_bundle`,
+  (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `ark_cli`, `kernel_hash`, `release_sbom`, `release_bundle`,
   `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.5.0.json` (SHA-256 je Datei),
   `RELEASE_BUNDLE_v1.5.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
@@ -154,6 +154,10 @@ Leitfrage: Wie kann der Erzeuger eines Laufs einer Regel entgehen, die der Empf�
 | Relativer Link des Aufrufers (`latest -> ../run/reports`) galt als „ausserhalb des Laufs“, auf jedem System; betraf `--contradiction-rules` und, seit 1.3.0, `--out` | Links werden verfolgt wie vom System; Zufallstest mit dem System als Orakel |
 | Windows: `Junktion\..\` als Text gekürzt, das Gate folgte erst dem Link; ehrliche Dateien wurden so auch abgelehnt | gleiche Lesart wie Windows; dazu muss `realpath` zustimmen, sonst Werkzeugfehler |
 | Schalter zweimal: der erste Wert verfiel still | Aufruffehler, für alle Schalter mit Wert |
+| Selbstprüfung der Behebung: Link des Aufrufers auf die *Datei* im Lauf (`latest.json -> run/reports/…`) überschrieb weiter fremde Dateien | der letzte Name wird behandelt wie jeder andere |
+| Selbstprüfung: gelegter Link in einem Pfad über `PATH_MAX` galt als Datei | was sich nicht ansehen lässt, ist ein Werkzeugfehler |
+| Selbstprüfung: doppelter Schalter in den übrigen Werkzeugen (`release_bundle --verify SCHLECHT --verify GUT` = „ok“) | ein Parser für alle (`ark_cli`), ein Test verbietet den der Standardbibliothek |
+| Selbstprüfung: `--out /dev/stdout` zerstörte den Report, Exit 0 | auf stdout steht nur der Report |
 | `--policy` und `--baseline-registry` aus dem Lauf wirkten auf Regeln wie die des Empfängers | mit Regeln abgelehnt |
 | `kernel.METRICS.json` ohne Regeln ACCEPT | `NEG.KERNEL.NAME_CASE_MISMATCH` |
 

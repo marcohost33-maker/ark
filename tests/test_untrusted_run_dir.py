@@ -134,6 +134,7 @@ def test_the_clean_up_deletes_only_a_regular_file(run, tmp_path, monkeypatch, ki
     monkeypatch.setattr(vr, "validate_run", lambda *a, **k: 1 / 0)
     assert vr.main(["--run", str(run), "--out", str(out), "--strict-exit"]) == 2
     assert os.path.lexists(out) is kept
+    assert (tmp_path / "older.json").exists() is (kind == "link")  # nor what the link leads to
 
 
 def test_the_clean_up_removes_a_planted_link_but_not_its_target(run, tmp_path, monkeypatch):
@@ -159,7 +160,7 @@ def test_what_counts_as_inside_the_run(tmp_path, monkeypatch, run_dir, out, insi
     monkeypatch.chdir(tmp_path)
     (tmp_path / "r").mkdir()
     (tmp_path / "r2").mkdir()
-    assert vr._report_directory(run_dir, out)[1] is inside
+    assert vr._report_path(run_dir, out)[1] is inside
 
 
 @pytest.mark.parametrize("spelling", ["alias-out", "alias-run", "alias-of-reports"])
@@ -292,38 +293,154 @@ def _directory_link(link: Path, target: str, junction: bool) -> None:
         os.symlink(target, link, target_is_directory=True)
 
 
+@pytest.mark.parametrize("through_links", [False, True])
 @pytest.mark.parametrize("seed", range(4))
-def test_random_paths_lead_where_the_system_says(tmp_path, monkeypatch, seed):
-    """The system is the oracle: the directory found is the one it opens, and "inside" follows from that alone."""
-    rng, checked, unsure = random.Random(seed), {True: 0, False: 0}, 0
+def test_random_paths_lead_where_the_system_says(tmp_path, monkeypatch, seed, through_links):
+    """The system is the oracle: the file found is the one it opens, and "inside" follows from that alone.
+
+    ``through_links``: a link may lead through another one. There Windows reads a relative symbolic link
+    differently from ``realpath``, so a refusal is allowed, a wrong answer is not.
+    """
+    rng, checked, unsure = random.Random(seed), {True: 0, False: 0}, []
     monkeypatch.chdir(tmp_path)
     places = ["run", "run/a", "run/a/b", "x", "x/y", "x/run"]
     for place in places:
         os.makedirs(place)
-    names = ["run", "a", "b", "x", "y", "l0", "l1", "l2", "l3", "l4", "l5", "..", "..", ".", ""]
-    for i in range(6):  # links of the caller only; those of the run have their own tests
+        Path(place, "f").write_text(place, encoding="utf-8")
+    names = ["run", "a", "b", "x", "y", "f", *(f"l{i}" for i in range(8)), "..", ".", ""]
+    made: list[str] = []
+    for i in range(8):  # links of the caller only; those of the run have their own tests
         link = Path(rng.choice(["", "x", "x/y"]), f"l{i}")
-        goal = rng.choice(places)
-        target = os.path.relpath(goal, link.parent) if rng.random() < 0.7 else str(tmp_path / goal)
+        goal = rng.choice(places + (made if through_links else []))
+        if through_links and rng.random() < 0.5:
+            goal = os.path.join(goal, rng.choice(["..", os.path.join("..", "run"), "a"]))
+        file = os.path.isfile(os.path.join(goal, "f")) and rng.random() < 0.4
+        goal = os.path.join(goal, "f") if file else goal
+        target = str(tmp_path / goal)
+        if rng.random() < 0.7:  # by hand: relpath() would shorten "link/.." as text
+            target = os.path.join(*[".."] * len(link.parent.parts), goal)
         try:
-            _directory_link(tmp_path / link, target, os.name == "nt" and rng.random() < 0.5)
+            if file:
+                os.symlink(target, tmp_path / link)
+            else:
+                _directory_link(tmp_path / link, target, os.name == "nt" and rng.random() < 0.5)
         except OSError:
             pytest.skip("this account may not create symbolic links")
-    run = os.path.realpath("run")
-    for _ in range(3000):
-        path = os.path.join(*rng.choices(names, k=rng.randint(1, 6)))
-        if not os.path.isdir(path):
-            continue
+        if not file:
+            made.append(str(link))
+    root, run = os.path.realpath("."), os.path.realpath("run")
+
+    def steps(path):
+        """The names that the system finds there, without leaving the directory of the test."""
+        there = [os.path.join(path, name) for name in names]
+        return [p for p in there if os.path.exists(p or ".") and os.path.realpath(p).startswith(root)]
+
+    for _ in range(400):
+        path = ""
+        while not os.path.isfile(path):
+            path = rng.choice(steps(path))
         try:
-            found, inside = vr._report_directory("run", os.path.join(path, "x.json"))
-        except OSError:
-            unsure += 1
+            found, inside = vr._report_path("run", path)
+        except OSError as exc:
+            unsure.append((path, str(exc)))
             continue
         assert os.path.samefile(found, path), path
         assert inside is (os.path.commonpath([run, os.path.realpath(path)]) == run), path
         checked[inside] += 1
-    assert min(checked.values()) > 20
-    assert unsure == 0 or os.name == "nt" and unsure < sum(checked.values())
+    assert min(checked.values()) > 40, checked
+    assert not unsure or os.name == "nt" and through_links, unsure[:3]
+
+
+@pytest.mark.parametrize("planted", ["link", "hard link", "nothing"])
+@pytest.mark.parametrize("links", [1, 2])
+def test_a_file_link_of_the_caller_leads_into_the_run(run, tmp_path, planted, links):
+    """`latest.json -> run/reports/gate_report.json`: only the directory was judged, the last link was followed."""
+    victim, report, out = tmp_path / "victim.txt", run / "reports" / "gate_report.json", tmp_path / "latest.json"
+    victim.write_text("precious", encoding="utf-8")
+    report.unlink()
+    if planted == "link":
+        _link(report, victim)
+    elif planted == "hard link":
+        os.link(victim, report)
+    if links == 2:
+        _link(tmp_path / "between.json", report)
+    _link(out, tmp_path / "between.json" if links == 2 else report)
+    assert vr.main(["--run", str(run), "--out", str(out), "--strict-exit"]) == 0
+    assert victim.read_text(encoding="utf-8") == "precious"
+    assert not report.is_symlink() and _status(report) == "ACCEPT" and out.is_symlink()
+
+
+def test_the_clean_up_sees_a_file_link_into_the_run(run, tmp_path, monkeypatch):
+    """The older ACCEPT in the run stayed readable under the name that the caller gave."""
+    _link(tmp_path / "latest.json", run / "reports" / "gate_report.json")
+    monkeypatch.setattr(vr, "validate_run", lambda *a, **k: 1 / 0)
+    assert vr.main(["--run", str(run), "--out", str(tmp_path / "latest.json"), "--strict-exit"]) == 2
+    assert not (tmp_path / "latest.json").exists() and (tmp_path / "latest.json").is_symlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX limit of a path")
+def test_a_path_too_long_to_look_at_is_a_tool_error(run, tmp_path, monkeypatch):
+    """`islink` says False for a path over PATH_MAX, so a planted link was no link (compare CVE-2025-4517).
+
+    The system still follows the short relative path that the caller typed.
+    """
+    monkeypatch.chdir(tmp_path)
+    limit = os.pathconf("/", "PC_PATH_MAX")
+    while len(os.getcwd()) + 120 < limit:
+        name = "d" * min(200, limit - len(os.getcwd()) - 60)
+        os.mkdir(name)
+        os.chdir(name)
+    deep = "r" * 100
+    shutil.copytree(run / "kernels", os.path.join(deep, "kernels"))
+    (tmp_path / "elsewhere").mkdir()
+    os.symlink(tmp_path / "elsewhere", os.path.join(deep, "reports"))
+    assert os.path.islink(os.path.join(deep, "reports"))  # the system sees it
+    assert vr.main(["--run", deep, "--out", os.path.join(deep, "reports", "x.json"), "--strict-exit"]) == 2
+    assert not any((tmp_path / "elsewhere").iterdir())
+
+
+@pytest.mark.parametrize("name", ["reports/", "reports/.", "new/", "new/.", "new/.."])
+def test_a_directory_name_is_no_report_path(run, name):
+    """Without its last part, `new/` would name a file."""
+    assert vr.main(["--run", str(run), "--out", f"{run}{os.sep}{name.replace('/', os.sep)}", "--strict-exit"]) == 2
+    assert not (run / "new").is_file() and (run / "reports").is_dir()
+
+
+def test_the_clean_up_takes_a_file_with_a_separator_for_no_file(run, monkeypatch):
+    plan = run / "kernels" / "kernel.plan.json"
+    monkeypatch.setattr(vr, "validate_run", lambda *a, **k: 1 / 0)
+    assert vr.main(["--run", str(run), "--out", f"{plan}{os.sep}", "--strict-exit"]) == 2
+    assert plan.is_file()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs /dev/stdout")
+@pytest.mark.parametrize("mode, before", [("w", ""), ("a", "older line\n"), ("pipe", "")])
+def test_a_report_on_stdout_is_whole_and_alone(run, tmp_path, mode, before):
+    """The path was printed over its start (a file) or behind its end (a pipe), with exit code 0."""
+    args = [sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), "--strict-exit", "--out", "/dev/stdout"]
+    if mode == "pipe":
+        done = subprocess.run(args, stdout=subprocess.PIPE, timeout=60)
+        text = done.stdout.decode()
+    else:
+        (tmp_path / "all.txt").write_text(before, encoding="utf-8")
+        with open(tmp_path / "all.txt", mode, encoding="utf-8") as f:
+            done = subprocess.run(args, stdout=f, timeout=60)
+        text = (tmp_path / "all.txt").read_text(encoding="utf-8")
+    assert done.returncode == 0 and text.startswith(before)
+    assert json.loads(text.removeprefix(before))["status"] == "ACCEPT"
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs /dev/full")
+def test_a_report_that_stdout_cannot_take_is_a_tool_error(run):
+    with open("/dev/full", "w", encoding="utf-8") as full:
+        done = subprocess.run([sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), "--strict-exit",
+                               "--out", "/dev/stdout"], stdout=full, stderr=subprocess.PIPE, timeout=60)
+    assert done.returncode == 2 and b"cannot write" in done.stderr and Path("/dev/full").exists()
+
+
+def test_the_null_device_is_a_report_path(run):
+    assert vr.main(["--run", str(run), "--out", os.devnull, "--strict-exit"]) == 0
+    assert os.path.exists(os.devnull)
 
 
 def test_two_answers_about_one_path_are_a_tool_error(run, tmp_path, monkeypatch):

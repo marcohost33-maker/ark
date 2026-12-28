@@ -28,13 +28,13 @@ Exit 2 is a usage/environment error (e.g. ``GITHUB_OUTPUT`` unset).
 """
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 from ark_semver import SEMVER_RE  # noqa: E402  (single SemVer grammar, stdlib only)
 
@@ -88,7 +88,7 @@ def check_release(root: Path, ref_type: str | None, ref_name: str | None) -> str
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = ark_cli.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     args = parser.parse_args(argv)
     output = os.environ.get("GITHUB_OUTPUT")

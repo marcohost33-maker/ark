@@ -17,12 +17,14 @@ policy is ``{}`` and classification is identical to the pre-hardening tool.
 """
 import json
 import os
+import sys
 from datetime import datetime, timezone
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 # Official SemVer 2.0.0 regex, ASCII-only and anchored with \Z: one grammar for the
 # kernel check here and the release gate (TOOLS/ark_semver.py, ARK-EQ-01/02).
+import ark_cli  # the one command-line parser: no option twice
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
 import ark_time  # the one date-time grammar (RFC 3339)
 import contradiction_rules
@@ -187,7 +189,7 @@ def _read_caller_file(path, run_dir):
     """
     if run_dir is None:
         return read_json(path)
-    real, inside = _report_directory(run_dir, os.path.join(path, ""))
+    real, inside = _report_path(run_dir, path)
     if inside:
         raise OSError("the file lies in the run directory")
     with open(path, encoding="utf-8") as f:
@@ -879,6 +881,13 @@ def strict_exit_code(status):
 
 
 def _is_link(path):
+    """True for a link. ``OSError`` if the entry cannot be looked at: ``islink`` says False then, for a path that is
+    too long (PATH_MAX) as for a file, while the system follows the link on a shorter relative path.
+    """
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
     return os.path.islink(path) or os.path.isjunction(path)
 
 
@@ -908,11 +917,12 @@ def _final_path(path):
     return real.removeprefix("\\\\?\\")
 
 
-def _report_directory(run_dir, out):
-    """``(directory, inside)``: the real directory of ``out`` and whether it belongs to the run.
+def _report_path(run_dir, out):
+    """``(path, inside)``: where ``out`` leads, free of links, and whether that entry belongs to the run.
 
-    Walks the path like the operating system does, link by link. Raises ``OSError`` for a link that
-    is stored in the run: its producer would decide where the caller writes (CWE-59).
+    Walks the path like the operating system does, link by link. The last name is an entry like any other: a link of
+    the caller is followed. A link that is stored in the run is not: under the last name it is itself the entry (to
+    be replaced), on the way there it is an ``OSError``: its producer would decide where the caller writes (CWE-59).
 
     ``link/..`` is the parent of the link's target on POSIX. Windows shortens the text before it follows
     any link, so there it is the directory of the link, and a trailing dot of a name is dropped.
@@ -923,32 +933,36 @@ def _report_directory(run_dir, out):
         drive, root, tail = os.path.splitroot(path)
         return drive + root, tail.replace(os.altsep or os.sep, os.sep).split(os.sep)[::-1]
 
-    parent = os.path.dirname(out)
-    directory, pending = split(os.path.abspath(parent) if os.name == "nt" else os.path.join(os.getcwd(), parent))
+    if os.path.basename(out) in ("", os.curdir, os.pardir):  # below, `x.json/` would be the file `x.json`
+        raise IsADirectoryError(f"names a directory: {out}")
+    path, pending = split(os.path.abspath(out) if os.name == "nt" else os.path.join(os.getcwd(), out))
     links = 0
     while pending:
         name = pending.pop()
         if name in ("", os.curdir):
             continue
         if name == os.pardir:
-            directory = os.path.dirname(directory)
+            path = os.path.dirname(path)
             continue
-        entry = os.path.join(directory, name)
+        entry = os.path.join(path, name)
         if not _is_link(entry):
-            directory = entry
+            path = entry
             continue
-        if _inside_run(run_dir, directory):
+        if _inside_run(run_dir, path):
+            if not pending:
+                path = entry
+                break
             raise OSError(f"the run directory redirects the report through a link: {entry}")
         links += 1
         if links > 40:
             raise OSError(f"too many links: {out}")
         anchor, names = split(os.readlink(entry))
         if anchor:  # joining "" would end the directory with a separator, and ".." would then stay in it
-            directory = os.path.join(directory, anchor)
+            path = os.path.join(path, anchor)
         pending += names
-    if _final_path(directory) != _final_path(parent):
+    if _final_path(path) != _final_path(out):
         raise OSError(f"cannot tell for certain where this path leads: {out}")
-    return directory, _inside_run(run_dir, directory)
+    return path, _inside_run(run_dir, os.path.dirname(path))
 
 
 def _create_beside(path):
@@ -962,23 +976,35 @@ def _create_beside(path):
     raise OSError(f"too many temporary files beside {path}")
 
 
+def _is_stdout(path):
+    """True if ``path`` is where standard output goes (``/dev/stdout``, or the file or pipe behind it)."""
+    try:
+        there, stdout = os.stat(path), os.fstat(sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):  # not there yet; no real stream, or none at all
+        return False
+    return there.st_ino != 0 and os.path.samestat(there, stdout)  # 0: Windows, not a file on a disk
+
+
 def _write_report(report, run_dir, out):
-    """Write the report; raises on failure.
+    """Write the report; raises on failure. ``True`` if it went to standard output, which then holds nothing else.
 
     The producer of the run chose what lies in the run directory. There the report replaces the
     directory entry in one step, so a link, hard link or named pipe planted under its name is neither
-    followed nor opened. Any other path is the caller's choice (``/dev/stdout``, a mounted file) and
-    is written as it is.
+    followed nor opened, also if a link of the caller leads there. Any other path is the caller's choice
+    (``/dev/stdout``, a mounted file) and is written as it is.
     """
-    directory, inside = _report_directory(run_dir, out)
+    target, inside = _report_path(run_dir, out)
     if not inside:
+        if _is_stdout(out):  # opened a second time, a file would be cut and written over from its start
+            if not kernel_hash.emit(json.dumps(report, indent=2, sort_keys=True)):
+                raise OSError("standard output takes no report")
+            return True
         if os.path.dirname(out):  # "--out report.json" has no directory part
             os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w", encoding="utf-8") as f:
             json.dump(report, f, indent=2, sort_keys=True)
-        return
-    os.makedirs(directory, exist_ok=True)
-    target = os.path.join(directory, os.path.basename(out))
+        return False
+    os.makedirs(os.path.dirname(target), exist_ok=True)
     fresh, f = _create_beside(target)
     try:
         with f:
@@ -987,6 +1013,7 @@ def _write_report(report, run_dir, out):
     except BaseException:
         os.remove(fresh)
         raise
+    return False
 
 
 def _discard_stale_report(run_dir, out):
@@ -995,9 +1022,8 @@ def _discard_stale_report(run_dir, out):
     Only a regular file can be one; a device or a link outside the run is not ours to delete.
     """
     try:
-        directory, inside = _report_directory(run_dir, out)
-        target = os.path.join(directory, os.path.basename(out))
-        if inside or os.path.isfile(target) and not _is_link(target):
+        target, inside = _report_path(run_dir, out)
+        if inside or os.path.isfile(target) and not _is_link(out):
             os.remove(target)
     except OSError:
         pass
@@ -1022,29 +1048,16 @@ def main(argv=None):
     not written, internal failure; same code as an argparse usage error),
     3 REVIEW.
     """
-    import argparse
     import traceback
 
     def complain(text):
         kernel_hash.emit(text, "stderr")  # a message that cannot be delivered does not change the exit code
 
-    given = set()
-
-    class Once(argparse.Action):
-        """argparse keeps the last of several values: a check the caller asked for would vanish in silence."""
-
-        def __call__(self, parser, namespace, values, option_string=None):
-            if self.dest in given:
-                parser.error(f"{self.option_strings[0]}: given more than once")
-            given.add(self.dest)
-            setattr(namespace, self.dest, values)
-
-    ap = argparse.ArgumentParser(description="ARK run-gate validator (deterministic).")
-    ap.add_argument("--run", action=Once, required=True)
-    ap.add_argument("--out", action=Once, default=None)
+    ap = ark_cli.ArgumentParser(description="ARK run-gate validator (deterministic).")
+    ap.add_argument("--run", required=True)
+    ap.add_argument("--out", default=None)
     ap.add_argument(
         "--policy",
-        action=Once,
         default=None,
         help="Explicit policy file (severity_overrides/known_issues/waivers). "
         "Defaults to <run>/policy.json if present.",
@@ -1063,7 +1076,6 @@ def main(argv=None):
     )
     ap.add_argument(
         "--expect-kernel-set",
-        action=Once,
         metavar="DIGEST",
         default=None,
         help="REJECT unless the kernels (names and contents) are exactly the set with this digest, "
@@ -1071,7 +1083,6 @@ def main(argv=None):
     )
     ap.add_argument(
         "--baseline-registry",
-        action=Once,
         metavar="FILE",
         default=None,
         help="Check the selected baseline against this list of registered baselines (id, version, content hash), "
@@ -1079,7 +1090,6 @@ def main(argv=None):
     )
     ap.add_argument(
         "--contradiction-rules",
-        action=Once,
         metavar="FILE",
         default=None,
         help="Evaluate these rules on the metrics the run claims in kernel.metrics.json "
@@ -1119,12 +1129,12 @@ def main(argv=None):
         _discard_stale_report(args.run, out)
         return tool_error
     try:
-        _write_report(report, args.run, out)
+        on_stdout = _write_report(report, args.run, out)
     except Exception as exc:  # noqa: BLE001 - OSError, or a partial dump
         complain(f"validate_run: cannot write report {out}: {exc}")
         _discard_stale_report(args.run, out)
         return tool_error
-    if not kernel_hash.emit(out):
+    if not on_stdout and not kernel_hash.emit(out):
         complain("validate_run: cannot write to stdout")
         return tool_error
     unverified = [fn for gate in report["gate_results"] for fn in gate.get("not_verified", ())]
