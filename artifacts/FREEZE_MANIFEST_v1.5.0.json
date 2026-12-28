@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.5.0_freeze",
-  "created_utc": "2026-12-28T11:05:57.606145+00:00",
+  "created_utc": "2026-12-28T11:18:38.869106+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -19,8 +19,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "8b29ac267133b7645c54394a3aec8fa6cc19d677e0afa01122c62d4320dda507",
-      "bytes": 4292
+      "sha256": "d2947940d5f1c92680c10c0dac5683e0796144b0d85124595046c205bbdab554",
+      "bytes": 4357
     },
     {
       "path": "SCHEMAS/baseline_registry.schema.json",
