@@ -288,9 +288,12 @@ def test_a_relative_link_of_the_caller_leads_into_the_run(run, tmp_path, target,
 def _directory_link(link: Path, target: str, junction: bool) -> None:
     if junction:
         import _winapi
-        _winapi.CreateJunction(str(link.parent / target), str(link))
-    else:
-        os.symlink(target, link, target_is_directory=True)
+        try:
+            return _winapi.CreateJunction(str(link.parent / target), str(link))
+        except OSError:  # not every target can have a junction (a missing one); a symbolic link can lead there
+            if os.path.lexists(link):
+                os.rmdir(link)
+    os.symlink(target, link, target_is_directory=True)
 
 
 @pytest.mark.parametrize("through_links", [False, True])
