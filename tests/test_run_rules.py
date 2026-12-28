@@ -9,6 +9,7 @@ import importlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -367,7 +368,8 @@ def test_a_rule_file_of_the_run_is_refused(tmp_path):
         assert _cli(tmp_path, run, run / ".." / "run" / path.relative_to(run), "--strict-exit") == (2, None)
 
 
-@pytest.mark.parametrize("way", ["link to the run", "link to its directory", "through a link in the run"])
+@pytest.mark.parametrize("way", ["link to the run", "link to its directory", "through a link in the run", "relative link",
+                                 "relative link to its directory"])
 def test_a_rule_file_reached_through_the_run_is_refused(tmp_path, way):
     run, link, outside = _run(tmp_path, {"METRIC.a": 0}), tmp_path / "link", tmp_path / "outside"
     outside.mkdir()
@@ -380,6 +382,15 @@ def test_a_rule_file_reached_through_the_run_is_refused(tmp_path, way):
     elif way == "link to its directory":
         _link(link, run, directory=True)
         path = link / "rules.json"
+    elif way.startswith("relative"):
+        (tmp_path / "links").mkdir()
+        directory = way.endswith("directory")
+        path = tmp_path / "links" / "latest"
+        try:
+            os.symlink(os.path.join("..", "run", *([] if directory else ["rules.json"])), path, target_is_directory=directory)
+        except OSError:
+            pytest.skip("no permission to create symbolic links")
+        path = path / "rules.json" if directory else path
     else:
         _link(run / "away", outside, directory=True)
         _link(link, run / "away", directory=True)
@@ -393,6 +404,90 @@ def test_a_rule_file_beside_the_run_may_be_reached_through_a_link(tmp_path):
     (outside / "rules.json").write_text(json.dumps(_rules()), encoding="utf-8")
     _link(tmp_path / "link", outside, directory=True)
     assert _cli(tmp_path, run, tmp_path / "link" / "rules.json", "--strict-exit")[0] == 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows shortens the text of a path before it follows a link")
+def test_dotdot_after_a_junction_is_read_as_windows_reads_it(tmp_path, monkeypatch):
+    run, far = _run(tmp_path, {"METRIC.a": 0}), tmp_path / "far" / "deep"
+    far.mkdir(parents=True)
+    for path in (run / "rules.json", tmp_path / "mine.json"):
+        path.write_text(json.dumps(_rules()), encoding="utf-8")
+    _link(tmp_path / "away", far, directory=True)
+    _link(tmp_path / "into", run / "kernels", directory=True)
+    base = str(tmp_path)
+    for text in (rf"{base}\away\..\run\rules.json", rf"{base}\run.\rules.json", rf"{base}\away\..\run.\rules.json"):
+        assert os.path.samefile(text, run / "rules.json"), text  # the system opens the file of the run
+        assert _cli(tmp_path, run, text, "--strict-exit") == (2, None), text
+    assert _cli(tmp_path, run, rf"{base}\into\..\mine.json", "--strict-exit")[0] == 0  # beside the run
+    monkeypatch.chdir(tmp_path / "away")
+    assert _cli(tmp_path, run, r"..\run\rules.json", "--strict-exit") == (2, None)
+
+
+def test_the_file_that_is_read_is_the_file_that_was_judged(tmp_path, monkeypatch):
+    """Whatever spelling the walk may get wrong: the open file decides."""
+    run, path, other = _run(tmp_path, {"METRIC.a": 0}), tmp_path / "rules.json", tmp_path / "other.json"
+    for file in (path, other):
+        file.write_text(json.dumps(_rules()), encoding="utf-8")
+    assert vr.load_contradiction_rules(str(path), str(run)) == _rules()
+    monkeypatch.setattr(vr, "_report_directory", lambda *_: (str(other), False))
+    with pytest.raises(vr.RulesError, match="another file"):
+        vr.load_contradiction_rules(str(path), str(run))
+
+
+@pytest.mark.skipif(not Path("/dev/stdin").exists(), reason="needs /dev/stdin")
+@pytest.mark.parametrize("way, code", [("pipe", 0), ("deleted file", 0), ("file of the run", 2)])
+def test_rules_from_standard_input(tmp_path, way, code):
+    if way != "pipe" and sys.platform != "linux":
+        pytest.skip("only Linux names the file behind /dev/stdin")
+    run = _run(tmp_path, {"METRIC.a": 0})
+    path = (run if way == "file of the run" else tmp_path) / "rules.json"
+    path.write_text(json.dumps(_rules()), encoding="utf-8")
+    command = [sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), "--strict-exit",
+               "--contradiction-rules", "/dev/stdin"]
+    with open(path, "rb") as f:
+        if way == "deleted file":  # what a shell makes of a here-document
+            path.unlink()
+        source = {"input": f.read()} if way == "pipe" else {"stdin": f}
+        assert subprocess.run(command, capture_output=True, timeout=60, **source).returncode == code
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_policy_of_the_run_does_not_become_one_of_the_caller(tmp_path, linked):
+    """`--policy RUN/policy.json` handed the waivers of the producer over as those of the caller."""
+    run, rules, own = _run(tmp_path, {"METRIC.a": 2}), tmp_path / "rules.json", tmp_path / "own.json"
+    rules.write_text(json.dumps(_rules()), encoding="utf-8")
+    for path in (run / "policy.json", own):
+        path.write_text(json.dumps({"waivers": [LIMIT]}), encoding="utf-8")
+    assert _cli(tmp_path, run, rules, "--strict-exit", "--policy", str(own))[0] == 0  # accept control
+    path = run / "policy.json"
+    if linked:
+        _link(tmp_path / "link", run, directory=True)
+        path = tmp_path / "link" / "policy.json"
+    code, report = _cli(tmp_path, run, rules, "--strict-exit", "--policy", str(path))
+    assert (code, report["hard_fail"], _gate(report, "policy")["source"]) == (2, ["NEG.POLICY.UNREADABLE"], "caller")
+    without_rules = ["--run", str(run), "--out", str(tmp_path / "o.json"), "--strict-exit", "--policy", str(path)]
+    assert vr.main(without_rules) == 0  # no rule to soften: as before
+
+
+def test_a_registry_of_the_run_does_not_confirm_the_limit(tmp_path):
+    run, rules = _run(tmp_path, {"METRIC.a": 0}, {"baseline_id": "BASE_1"}, BASELINE), tmp_path / "rules.json"
+    rules.write_text(json.dumps(RISE), encoding="utf-8")
+    for place, code in ((tmp_path, 0), (run, 2)):
+        path = place / "registry.json"
+        path.write_text(json.dumps(_registry(BASELINE)), encoding="utf-8")
+        got, report = _cli(tmp_path, run, rules, "--strict-exit", "--baseline-registry", str(path))
+        assert (got, report is None) == (code, code == 2)
+        without_rules = ["--run", str(run), "--out", str(tmp_path / "o.json"), "--strict-exit", "--baseline-registry", str(path)]
+        assert vr.main(without_rules) == 0  # as before
+
+
+@pytest.mark.parametrize("with_rules", [False, True])
+@pytest.mark.parametrize("name", ["kernel.METRICS.json", "kernel.Metrics.json"])
+def test_another_case_of_the_metrics_kernel_is_a_finding(tmp_path, name, with_rules):
+    run = _run(tmp_path)
+    _store(run, name, {"metric_snapshot": {"METRIC.a": 0}})
+    report = vr.validate_run(str(run), contradiction_rules=_rules() if with_rules else None)
+    assert report["hard_fail"] == ["NEG.KERNEL.NAME_CASE_MISMATCH"] + ([UNKNOWN] if with_rules else [])
 
 
 def test_an_unreadable_policy_of_the_run_is_still_a_reject(tmp_path):

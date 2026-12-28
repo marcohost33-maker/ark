@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.5.0_freeze",
-  "created_utc": "2026-12-28T11:18:38.869106+00:00",
+  "created_utc": "2026-12-28T13:19:35.569948+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "ccdf5347ce451da204abd37f42ddf8b610f28117a2db59d2bb3ce2a6b72b24f1",
-      "bytes": 26131
+      "sha256": "5bf93b656b9a14cafce396d5d4d1e3028d6408eae1c16fbf1253bbaa1d5717ff",
+      "bytes": 27385
     },
     {
       "path": "LICENSE",
@@ -69,8 +69,8 @@
     },
     {
       "path": "SPECS/BASELINE_POLICY_v1.md",
-      "sha256": "ef5ecd46d8b0233c2ec6fb11e788c0edeb4e0117440574363e71c239e53c1b15",
-      "bytes": 3765
+      "sha256": "8b8356db31f058315d9244d39efbfb102c9e832c82d04828e67b29b5b206c239",
+      "bytes": 3842
     },
     {
       "path": "SPECS/CALIBRATION_v1.md",
@@ -79,8 +79,8 @@
     },
     {
       "path": "SPECS/CONTRADICTION_RULES_DSL_v1.md",
-      "sha256": "19a0a87cbf9e44433076a8187ebddc645948fc72dcb4d8ddfcc9f182f4e5e1cc",
-      "bytes": 5045
+      "sha256": "a7b1acee587ecbf79ec113afac1a9231fc358673178b517d07af2c5bee262f8a",
+      "bytes": 5783
     },
     {
       "path": "SPECS/EVENT_FINDING_v1.md",
@@ -114,8 +114,8 @@
     },
     {
       "path": "SPECS/REPORTING_POLICY_v1.md",
-      "sha256": "bb3b5e9f3fadca9b99d3be3c3c51c38863033453e5deced94450baa07f9ad40c",
-      "bytes": 6058
+      "sha256": "071ccdb609e7d05ce05d66839c265e86ecdc25205302ff1493bbafc6bcde8082",
+      "bytes": 6329
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -489,8 +489,8 @@
     },
     {
       "path": "TOOLS/validate_run.py",
-      "sha256": "e34e40ba901780baad882bdfa236228a5e64cfe7b8e3e10504d0197bb33dd95a",
-      "bytes": 50142
+      "sha256": "4ef549547d96feac1ad6d1a250cc8498926746ec0d7418efcf907736a8dac040",
+      "bytes": 53169
     },
     {
       "path": "TOOLS/version_bump.py",
@@ -509,8 +509,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "8b4d07390b78d24e7058c2febbcc6e85de0e639a22cf2eedf0a6b27d138135d7",
-      "bytes": 24379
+      "sha256": "8c685c9842a03655e25dd8c90c101c099cb4098e11576d662e73592229dfa066",
+      "bytes": 24562
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -519,8 +519,8 @@
     },
     {
       "path": "docs/POLICY_LOADING.md",
-      "sha256": "5ddf9e4d45cf5409bedfded36b05f05b9a4dca975ace1dd6af12b2d1409ff16d",
-      "bytes": 3772
+      "sha256": "e7706e64ddf0144eb06954ae98daca5936701cd7ec6906d2c26821f3b7becd19",
+      "bytes": 3915
     },
     {
       "path": "docs/RELEASE_HARDENING.md",
@@ -679,8 +679,8 @@
     },
     {
       "path": "tests/test_run_rules.py",
-      "sha256": "add691017d636273a726d431310de7e057e4d4fedc5a9238477799ef4e4d5976",
-      "bytes": 22045
+      "sha256": "8b1460d184c1bad14804b44c44eb3b811d2952ed6549ce354712085516db22d6",
+      "bytes": 27727
     },
     {
       "path": "tests/test_schema_fixtures.py",
@@ -709,8 +709,8 @@
     },
     {
       "path": "tests/test_untrusted_run_dir.py",
-      "sha256": "c8cf4b6af5a3916cb852423fbfea2975c60f14c20247f4de6fae427b3c249ffd",
-      "bytes": 11703
+      "sha256": "01c31017a05ba6d2a8602aec0080db2f06b0a1785c3db1921b43edbb48902185",
+      "bytes": 16049
     },
     {
       "path": "tests/test_validate_run_hardening.py",

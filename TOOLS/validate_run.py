@@ -179,10 +179,30 @@ def validate_policy_shape(policy):
     return policy
 
 
-def load_policy(path):
-    """Load + validate a policy file. Fail-closed on missing/malformed input."""
+def _read_caller_file(path, run_dir):
+    """``read_json`` for a file of the caller; with ``run_dir``, ``OSError`` if the file belongs to that run.
+
+    The path is judged, but the content comes from an open file. That both are the same file is checked on the open
+    files: a spelling that this module reads differently from the system is refused, not trusted.
+    """
+    if run_dir is None:
+        return read_json(path)
+    real, inside = _report_directory(run_dir, os.path.join(path, ""))
+    if inside:
+        raise OSError("the file lies in the run directory")
+    with open(path, encoding="utf-8") as f:
+        # A pipe has no path of its own to compare, nor has a deleted file (a shell's here-document).
+        if os.path.isfile(f.fileno()) and os.fstat(f.fileno()).st_nlink:
+            with open(real, "rb") as judged:
+                if not os.path.sameopenfile(f.fileno(), judged.fileno()):
+                    raise OSError(f"the path leads to another file than {real}")
+        return ark_json.loads(f.read())
+
+
+def load_policy(path, run_dir=None):
+    """Load + validate a policy file. Fail-closed on missing/malformed input, with ``run_dir`` also on a file of the run."""
     try:
-        doc = read_json(path)
+        doc = _read_caller_file(path, run_dir)
     except FileNotFoundError:
         raise PolicyError(f"policy file not found: {path}")
     except (OSError, ValueError, RecursionError) as exc:
@@ -321,10 +341,10 @@ def validate_baseline_registry(registry):
     return registry
 
 
-def load_baseline_registry(path):
-    """Load + validate a baseline registry file. Raises ``RegistryError``."""
+def load_baseline_registry(path, run_dir=None):
+    """Load + validate a baseline registry file. Raises ``RegistryError``, with ``run_dir`` also for a file of the run."""
     try:
-        doc = read_json(path)
+        doc = _read_caller_file(path, run_dir)
     except (OSError, ValueError, RecursionError) as exc:
         raise RegistryError(f"baseline registry unreadable ({path}): {type(exc).__name__}: {exc}")
     return validate_baseline_registry(doc)
@@ -401,9 +421,7 @@ def validate_contradiction_rules(rules):
 def load_contradiction_rules(path, run_dir=None):
     """Load + validate a rule file. Raises ``RulesError``, with ``run_dir`` also for a file that belongs to the run."""
     try:
-        if run_dir is not None and _report_directory(run_dir, os.path.join(path, ""))[1]:
-            raise OSError("the file lies in the run directory")
-        doc = read_json(path)
+        doc = _read_caller_file(path, run_dir)
     except (OSError, ValueError, RecursionError) as exc:
         raise RulesError(f"contradiction rules unreadable ({path}): {type(exc).__name__}: {exc}")
     return validate_contradiction_rules(doc)
@@ -456,9 +474,10 @@ REQUIRED_KERNEL_FILES = (
 _is_kernel_name = kernel_hash.is_kernel_name
 
 # Spec-defined kernel names beyond the required five (BASELINE_POLICY_v1:
-# ``kernel.baseline.json``). Their exact spelling is enforced like the required
+# ``kernel.baseline.json``; CONTRADICTION_RULES_DSL_v1: ``kernel.metrics.json``).
+# Their exact spelling is enforced like the required
 # ones, so ``kernel.BASELINE.json`` cannot pass as a merely "other" kernel.
-OPTIONAL_KERNEL_FILES = ("kernel.baseline.json",)
+OPTIONAL_KERNEL_FILES = ("kernel.baseline.json", "kernel.metrics.json")
 CANONICAL_KERNEL_FILES = REQUIRED_KERNEL_FILES + OPTIONAL_KERNEL_FILES
 _CANONICAL_FOLDED = {f.casefold() for f in CANONICAL_KERNEL_FILES}
 
@@ -881,17 +900,31 @@ def _inside_run(run_dir, directory):
         directory = parent
 
 
+def _final_path(path):
+    """``realpath`` for a comparison: without the prefix that Windows puts before the target of a junction."""
+    real = os.path.normcase(os.path.realpath(path))
+    if real.startswith("\\\\?\\unc\\"):
+        return "\\\\" + real[8:]
+    return real.removeprefix("\\\\?\\")
+
+
 def _report_directory(run_dir, out):
     """``(directory, inside)``: the real directory of ``out`` and whether it belongs to the run.
 
     Walks the path like the operating system does, link by link. Raises ``OSError`` for a link that
     is stored in the run: its producer would decide where the caller writes (CWE-59).
+
+    ``link/..`` is the parent of the link's target on POSIX. Windows shortens the text before it follows
+    any link, so there it is the directory of the link, and a trailing dot of a name is dropped.
+    The result is compared with ``realpath``, on Windows the answer of the system for an open handle: a
+    path that the two read differently (such as a relative symbolic link behind a junction) is an ``OSError``.
     """
     def split(path):
         drive, root, tail = os.path.splitroot(path)
         return drive + root, tail.replace(os.altsep or os.sep, os.sep).split(os.sep)[::-1]
 
-    directory, pending = split(os.path.join(os.getcwd(), os.path.dirname(out)))
+    parent = os.path.dirname(out)
+    directory, pending = split(os.path.abspath(parent) if os.name == "nt" else os.path.join(os.getcwd(), parent))
     links = 0
     while pending:
         name = pending.pop()
@@ -910,8 +943,11 @@ def _report_directory(run_dir, out):
         if links > 40:
             raise OSError(f"too many links: {out}")
         anchor, names = split(os.readlink(entry))
-        directory = os.path.join(directory, anchor)
+        if anchor:  # joining "" would end the directory with a separator, and ".." would then stay in it
+            directory = os.path.join(directory, anchor)
         pending += names
+    if _final_path(directory) != _final_path(parent):
+        raise OSError(f"cannot tell for certain where this path leads: {out}")
     return directory, _inside_run(run_dir, directory)
 
 
@@ -970,6 +1006,9 @@ def _discard_stale_report(run_dir, out):
 def main(argv=None):
     """CLI entry point. Returns the process exit code.
 
+    With ``--contradiction-rules``, no file of the caller may belong to the run: neither the rules nor the
+    policy or registry, which could soften a rule or choose its limit.
+
     0: a report was written (whatever its status). 1: the policy could not be
     established -- a REJECT report with ``NEG.POLICY.UNREADABLE`` was written --
     the caller's registry or rules are unusable, the report itself could not be written, or the validator failed internally
@@ -989,11 +1028,23 @@ def main(argv=None):
     def complain(text):
         kernel_hash.emit(text, "stderr")  # a message that cannot be delivered does not change the exit code
 
+    given = set()
+
+    class Once(argparse.Action):
+        """argparse keeps the last of several values: a check the caller asked for would vanish in silence."""
+
+        def __call__(self, parser, namespace, values, option_string=None):
+            if self.dest in given:
+                parser.error(f"{self.option_strings[0]}: given more than once")
+            given.add(self.dest)
+            setattr(namespace, self.dest, values)
+
     ap = argparse.ArgumentParser(description="ARK run-gate validator (deterministic).")
-    ap.add_argument("--run", required=True)
-    ap.add_argument("--out", default=None)
+    ap.add_argument("--run", action=Once, required=True)
+    ap.add_argument("--out", action=Once, default=None)
     ap.add_argument(
         "--policy",
+        action=Once,
         default=None,
         help="Explicit policy file (severity_overrides/known_issues/waivers). "
         "Defaults to <run>/policy.json if present.",
@@ -1012,6 +1063,7 @@ def main(argv=None):
     )
     ap.add_argument(
         "--expect-kernel-set",
+        action=Once,
         metavar="DIGEST",
         default=None,
         help="REJECT unless the kernels (names and contents) are exactly the set with this digest, "
@@ -1019,6 +1071,7 @@ def main(argv=None):
     )
     ap.add_argument(
         "--baseline-registry",
+        action=Once,
         metavar="FILE",
         default=None,
         help="Check the selected baseline against this list of registered baselines (id, version, content hash), "
@@ -1026,10 +1079,12 @@ def main(argv=None):
     )
     ap.add_argument(
         "--contradiction-rules",
+        action=Once,
         metavar="FILE",
         default=None,
         help="Evaluate these rules on the metrics the run claims in kernel.metrics.json "
-        "(SPECS/CONTRADICTION_RULES_DSL_v1.md). A file of the run is refused.",
+        "(SPECS/CONTRADICTION_RULES_DSL_v1.md). A file of the run is refused, here and for --policy and "
+        "--baseline-registry.",
     )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
@@ -1040,10 +1095,11 @@ def main(argv=None):
     rc = 0
     try:
         try:
-            registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry)
+            apart = None if args.contradiction_rules is None else args.run
+            registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry, apart)
             rules = None if args.contradiction_rules is None else load_contradiction_rules(
                 args.contradiction_rules, args.run)
-            loaded_policy = load_policy(args.policy) if args.policy is not None else None
+            loaded_policy = load_policy(args.policy, apart) if args.policy is not None else None
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
                                   expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,

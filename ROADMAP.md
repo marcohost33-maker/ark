@@ -147,7 +147,17 @@ Leitfrage: Wie kann der Erzeuger eines Laufs einer Regel entgehen, die der Empf�
 - [x] **Weglassen lohnt sich nicht:** Eine nicht auswertbare Regel zählt mit ihrer eigenen Schwere. Mit der Tabelle wäre eine HARD-Regel durch eine fehlende Metrik zu REVIEW geworden.
 - [x] **`policy.json` des Laufs wirkt nicht auf Regelbefunde**, nur `--policy` des Empfängers.
 - [x] **Grenze aus der Baseline nur mit `--baseline-registry`**, sonst liefert der Erzeuger sie selbst.
-- [ ] `--baseline-registry` nimmt weiter eine Datei aus dem Lauf an (die Spec nennt das wertlos). Ablehnen wie bei den Regeln wäre eine Verschärfung (MINOR), Owner-Entscheid.
+- [x] **Angriffsrunde auf den Kandidaten** (2026-12-28), jeder Befund nachgestellt und mit Test behoben:
+
+| Befund | Ergebnis |
+|---|---|
+| Relativer Link des Aufrufers (`latest -> ../run/reports`) galt als „ausserhalb des Laufs“, auf jedem System; betraf `--contradiction-rules` und, seit 1.3.0, `--out` | Links werden verfolgt wie vom System; Zufallstest mit dem System als Orakel |
+| Windows: `Junktion\..\` als Text gekürzt, das Gate folgte erst dem Link; ehrliche Dateien wurden so auch abgelehnt | gleiche Lesart wie Windows; dazu muss `realpath` zustimmen, sonst Werkzeugfehler |
+| Schalter zweimal: der erste Wert verfiel still | Aufruffehler, für alle Schalter mit Wert |
+| `--policy` und `--baseline-registry` aus dem Lauf wirkten auf Regeln wie die des Empfängers | mit Regeln abgelehnt |
+| `kernel.METRICS.json` ohne Regeln ACCEPT | `NEG.KERNEL.NAME_CASE_MISMATCH` |
+
+- [ ] Ohne Regeln nehmen `--policy` und `--baseline-registry` weiter eine Datei aus dem Lauf an; der Report nennt die Policy dann `caller`. Ablehnen wäre eine Verschärfung für bestehende Aufrufer (MINOR), Owner-Entscheid.
 - [ ] Metriken nachrechnen (z. B. Kalibrierung aus den Rohpaaren): braucht einen Payload-Vertrag für die Rohdaten.
 
 ## Offen / zu entscheiden

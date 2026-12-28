@@ -107,7 +107,9 @@ and `t_unit` of the events and the fields of a selected baseline. What else a pr
 `contradiction_rules` is the parsed rule document of the caller (`SCHEMAS/contradiction_rules.schema.json`), evaluated on
 `payload.metric_snapshot` of the optional `kernel.metrics.json`; `baseline.METRIC.*` needs a `baseline_registry` as well
 (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"). `load_contradiction_rules(path, run_dir=None)` reads one; with
-`run_dir` it refuses a file that lies in the run or is reached through it. Both raise `RulesError` (a `ValueError`).
+`run_dir` it refuses a file that lies in the run or is reached through it, and so do `load_policy(path, run_dir=None)` and
+`load_baseline_registry(path, run_dir=None)`: pass it for every file if you evaluate rules, as the CLI does. Both raise `RulesError` (a
+`ValueError`).
 `expect_kernel_set` raises `ValueError` if it is not a `jcs-sha256:<64 lowercase hex>` digest.
 Policy: `policy=None` (no `--policy`) loads `run_dir/policy.json` if present, else `{}`; an
 explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
@@ -129,7 +131,7 @@ is therefore REJECTed by the report schema.
 | NEG ID | When |
 |---|---|
 | `NEG.KERNEL.MISSING_<NAME>` | a required kernel file is not stored under its EXACT (case-sensitive) name (always HARD, not routable) |
-| `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
+| `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json` and `kernel.metrics.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
 | `NEG.KERNEL.UNREADABLE` | kernel file is not valid UTF-8 I-JSON (duplicate member name, `NaN`/`Infinity`, surrogate or noncharacter: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`), not an object, or cannot be materialised (integer of more than 640 digits, nesting deeper than 512 levels), or is not a regular file (named pipe, device, directory); also when `kernels/` cannot be listed |
 | `NEG.KERNEL.MISSING_HASH` / `MISSING_VERSION` / `MISSING_PAYLOAD` | field missing or empty (`payload`: missing or `null`; `{}` is content) |
 | `NEG.KERNEL.HASH_MISMATCH` | `content_hash` claims the scheme `jcs-sha256`, but is malformed, differs from the recomputed value, or the kernel has no canonical form (`SPECS/KERNEL_CONTENT_HASH_v1.md`); always checked |

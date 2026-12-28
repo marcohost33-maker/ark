@@ -12,7 +12,8 @@ CLI exit codes (validate_run):
 - Default: 0 whenever a report was written, whatever its status; 1 when the policy cannot
   be established (REJECT report with NEG.POLICY.UNREADABLE is still written), the baseline registry or the contradiction rules cannot be used (no report), the report
   or its path on stdout cannot be written, or the validator fails internally (no report); 2 on a command-line
-  usage error.
+  usage error. An option with a value that is given more than once is one: the last value would silently replace a
+  check that the caller asked for.
 - Whenever no report is written, an older report at the output path is removed where the
   file system allows it, so a stale verdict is never left behind silently. Only a regular file
   outside the run directory is removed, never a device or the target of a link.
@@ -20,7 +21,8 @@ CLI exit codes (validate_run):
   inside it (the default) is therefore replaced in one step: a link, hard link or named pipe under
   the name of the report is not followed or opened. If the way to the report passes a link that is
   stored in the run, no report is written (tool error). Whether a path is inside is decided by the
-  identity of the directories, not by their spelling. The directory of the report must be writable
+  identity of the directories, not by their spelling, and links are followed as the operating system follows them. A
+  path that the tool and the system resolve differently is a tool error. The directory of the report must be writable
   there; a single mounted file belongs outside. A path outside the run is the caller's choice and is
   written as it is (`/dev/stdout`, a link, a mounted file). A producer who still writes while the gate
   runs is out of scope.

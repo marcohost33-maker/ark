@@ -44,8 +44,13 @@ the limits it is judged by. Without rules the gate `contradictions` is `NOT_EVAL
 - The document has a canonical form (`KERNEL_CONTENT_HASH_v1`), so the report can always state its digest. An integer
   literal beyond 2^53 - 1 is therefore refused; `1e16` is a double and allowed.
 - A file that is missing, unreadable or malformed, that lies in the run directory, or that is reached through a link
-  stored there is a tool error without a report, never a skipped check. A copy or hard link of a file of the run
-  cannot be recognised: the rules prove as much as the way they reached the caller.
+  stored there is a tool error without a report, never a skipped check. The same holds for a path that leads to
+  another file than the one judged, or whose target cannot be told for certain. A copy or hard link of a file of the
+  run cannot be recognised: the rules prove as much as the way they reached the caller.
+- With rules, `--policy` and `--baseline-registry` must not name a file of the run either, by the same test: such a policy
+  would soften a rule, such a registry would confirm a limit, both in the name of the caller. The policy is then one that
+  cannot be established (`NEG.POLICY.UNREADABLE`), the registry a tool error without a report. The API takes parsed
+  documents and cannot know where they come from; there this is the duty of the caller.
 
 ### Metrics of a run
 A run states its metrics in the optional kernel `kernel.metrics.json`, as `payload.metric_snapshot`: an object of `METRIC.*`
@@ -56,6 +61,8 @@ names and finite numbers, the form of `metric_snapshot` in `BASELINE_POLICY_v1`.
 - Only values that a rule refers to are read. Names are compared code point by code point, without Unicode
   normalization: a name in another spelling is a missing metric.
 - `kernel.metrics.json` without rules is a kernel like any other; its `metric_snapshot` is not looked at.
+- The name is a canonical kernel name: another case (`kernel.METRICS.json`) is `NEG.KERNEL.NAME_CASE_MISMATCH`, with and
+  without rules, as for `kernel.baseline.json`.
 
 `baseline.METRIC.*` is the `metric_snapshot` of the baseline that the plan selects, and only if the gates `plan.baseline`
 and `baseline.registry` are both `PASS`. Otherwise the producer would supply the limit: so these rules need

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -191,7 +192,10 @@ def test_another_case_of_the_run_changes_nothing(run, tmp_path):
     assert victim.read_text(encoding="utf-8") == "precious" and _status(report) == "ACCEPT"
 
 
-@pytest.mark.parametrize("out", ["run/reports/../x.json", "latest/x.json"])
+@pytest.mark.parametrize("out", [
+    pytest.param("run/reports/../x.json", marks=pytest.mark.skipif(
+        os.name == "nt", reason="Windows collapses `..` before it follows links: this is run/x.json")),
+    "latest/x.json"])
 def test_a_planted_directory_link_is_seen_on_every_way(run, tmp_path, monkeypatch, out):
     """`..` after a link leads to the parent of its target; a link of the caller may lead to a planted one."""
     elsewhere = tmp_path / "other" / "a"
@@ -260,3 +264,82 @@ def test_a_file_of_size_zero_is_refused_unopened(run, monkeypatch):
     (run / "kernels" / "kernel.x.json").touch()
     monkeypatch.setattr(vr, "read_json", lambda path, real=vr.read_json: real(path) if os.path.getsize(path) else 1 / 0)
     assert "NEG.KERNEL.UNREADABLE" in vr.validate_run(str(run))["hard_fail"]
+
+
+@pytest.mark.parametrize("target, out", [
+    ("../run/reports", "latest/gate_report.json"), ("./../run", "latest/reports/gate_report.json"),
+    ("../links/../run/reports", "latest/gate_report.json")])
+def test_a_relative_link_of_the_caller_leads_into_the_run(run, tmp_path, target, out):
+    """`..` at the start of a relative target was taken for the directory of the link: "not inside", link followed."""
+    victim, report = tmp_path / "victim.txt", run / "reports" / "gate_report.json"
+    victim.write_text("precious", encoding="utf-8")
+    report.unlink()
+    _link(report, victim)
+    (tmp_path / "links").mkdir()
+    try:
+        os.symlink(target.replace("/", os.sep), tmp_path / "links" / "latest", target_is_directory=True)
+    except OSError:
+        pytest.skip("this account may not create symbolic links")
+    assert vr.main(["--run", str(run), "--out", str(tmp_path / "links" / out), "--strict-exit"]) == 0
+    assert victim.read_text(encoding="utf-8") == "precious" and _status(report) == "ACCEPT"
+
+
+def _directory_link(link: Path, target: str, junction: bool) -> None:
+    if junction:
+        import _winapi
+        _winapi.CreateJunction(str(link.parent / target), str(link))
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_paths_lead_where_the_system_says(tmp_path, monkeypatch, seed):
+    """The system is the oracle: the directory found is the one it opens, and "inside" follows from that alone."""
+    rng, checked, unsure = random.Random(seed), {True: 0, False: 0}, 0
+    monkeypatch.chdir(tmp_path)
+    places = ["run", "run/a", "run/a/b", "x", "x/y", "x/run"]
+    for place in places:
+        os.makedirs(place)
+    names = ["run", "a", "b", "x", "y", "l0", "l1", "l2", "l3", "l4", "l5", "..", "..", ".", ""]
+    for i in range(6):  # links of the caller only; those of the run have their own tests
+        link = Path(rng.choice(["", "x", "x/y"]), f"l{i}")
+        goal = rng.choice(places)
+        target = os.path.relpath(goal, link.parent) if rng.random() < 0.7 else str(tmp_path / goal)
+        try:
+            _directory_link(tmp_path / link, target, os.name == "nt" and rng.random() < 0.5)
+        except OSError:
+            pytest.skip("this account may not create symbolic links")
+    run = os.path.realpath("run")
+    for _ in range(3000):
+        path = os.path.join(*rng.choices(names, k=rng.randint(1, 6)))
+        if not os.path.isdir(path):
+            continue
+        try:
+            found, inside = vr._report_directory("run", os.path.join(path, "x.json"))
+        except OSError:
+            unsure += 1
+            continue
+        assert os.path.samefile(found, path), path
+        assert inside is (os.path.commonpath([run, os.path.realpath(path)]) == run), path
+        checked[inside] += 1
+    assert min(checked.values()) > 20
+    assert unsure == 0 or os.name == "nt" and unsure < sum(checked.values())
+
+
+def test_two_answers_about_one_path_are_a_tool_error(run, tmp_path, monkeypatch):
+    before = (run / "reports" / "gate_report.json").read_bytes()
+    monkeypatch.setattr(vr.os.path, "realpath", lambda path, **_: str(path) + "?" * len(str(path)))
+    assert vr.main(["--run", str(run), "--out", str(tmp_path / "a" / ".." / "x.json"), "--strict-exit"]) == 2
+    assert not (tmp_path / "x.json").exists() and (run / "reports" / "gate_report.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("repeated", ["--run", "--out", "--policy", "--expect-kernel-set", "--baseline-registry",
+                                      "--contradiction-rules"])
+def test_an_option_given_twice_is_a_usage_error(run, tmp_path, capsys, repeated):
+    """argparse takes the last value: the check that the first one asked for would not run, and nobody would know."""
+    values = {"--run": str(run), "--out": str(tmp_path / "x.json"), repeated: str(run)}
+    args = [part for item in values.items() for part in item]
+    with pytest.raises(SystemExit) as stop:
+        vr.main([*args, repeated, str(run)])
+    assert stop.value.code == 2 and f"{repeated}: given more than once" in capsys.readouterr().err
+    assert not (tmp_path / "x.json").exists()

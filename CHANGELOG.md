@@ -13,14 +13,28 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 ## [1.5.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, one new schema, the gate `contradictions` of the run
-gate. No verdict-loosening, no verdict-tightening, no new NEG ID, no changed default or exit code, no existing schema changed.
-Without `--contradiction-rules` report and exit code are the same as in 1.4.0.
+gate. No verdict-loosening, no new NEG ID, no changed default, no existing schema changed. Without `--contradiction-rules` report
+and exit code are the same as in 1.4.0, except for the tightenings and the security fix below.
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: `kernel.metrics.json` is a canonical kernel name, so another case of it (`kernel.METRICS.json`) is
+  `NEG.KERNEL.NAME_CASE_MISMATCH`, as for `kernel.baseline.json`.
+- `validate_run`: an option with a value given more than once is a usage error (exit 2). argparse kept the last value, so of two
+  `--expect-kernel-set` or `--policy` the first had no effect and nobody was told.
+
+### Security
+- `validate_run --out`: a path through a *relative* link of the caller (`latest -> ../run/reports`) was taken for one outside the
+  run. The report was then written through a link that the producer of the run had planted there, over any file the caller may
+  write (CWE-59; the protection of 1.3.0 held for absolute links only). On Windows `link\..\` was read as on POSIX, with the same
+  effect behind a junction. Links are now followed as the system follows them, and a path that the tool and the system
+  resolve differently is a tool error. Found by a test against the operating system on random paths, which stays.
 
 ### Added
 - `validate_run --contradiction-rules FILE` (API: `contradiction_rules`, `load_contradiction_rules`): the run gate evaluates rules
   of its caller (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"). The report names their digest, every
   `rule_id`, the findings and the values they refer to. The producer of a run cannot
-  - supply rules: a file in the run directory, or reached through a link stored there, is a tool error;
+  - supply rules: a file in the run directory, or reached through a link stored there, is a tool error; with rules this holds for
+    `--policy` and `--baseline-registry` too, and the file that is read is compared with the one that was judged;
   - soften them: the `policy.json` of the run has no effect on their findings, only a policy of the caller has;
   - starve them: a rule whose metric is missing or no finite number counts with its own severity, like a hit;
   - choose the limit: `baseline.METRIC.*` exists only for a baseline that `--baseline-registry` confirms.
