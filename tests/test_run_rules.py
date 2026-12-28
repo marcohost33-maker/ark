@@ -307,7 +307,11 @@ def test_a_malformed_rule_document_is_refused(tmp_path, name):
     *(_rules(_rule(neg_id=f"NEG.{space}.X_1")) for space in ("CALIB", "CONTRADICTION", "DYN", "METRIC", "QA")),
 ])
 def test_a_well_formed_rule_document_is_accepted(rules):
-    assert vr.validate_contradiction_rules(rules) is rules
+    try:
+        refused = None if vr.validate_contradiction_rules(rules) is rules else "another document"
+    except vr.RulesError as exc:
+        refused = str(exc)
+    assert refused is None
 
 
 def test_a_deep_document_of_a_python_caller_is_refused_not_a_crash():
