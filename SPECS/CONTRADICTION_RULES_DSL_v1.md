@@ -70,3 +70,5 @@ only one registers only that one.
   is therefore never better for the producer than exceeding its limit. If several rules report one ID, the most severe counts.
 - **The `policy.json` of the run has no effect on these findings**, neither waivers, known issues nor overrides. A
   policy the caller passes (`--policy`) applies to them as to all others.
+- If the policy cannot be established, the report is a REJECT with `NEG.POLICY.UNREADABLE`, which nothing softens, and no
+  gate is evaluated, this one included.

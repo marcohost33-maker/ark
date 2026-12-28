@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.5.0_freeze",
-  "created_utc": "2026-12-28T10:49:09.253025+00:00",
+  "created_utc": "2026-12-28T11:05:57.606145+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -79,8 +79,8 @@
     },
     {
       "path": "SPECS/CONTRADICTION_RULES_DSL_v1.md",
-      "sha256": "673149ad5d124840ec6ce249dfa6c7112c4aad8ba0a5d382bf22f162c619762b",
-      "bytes": 4883
+      "sha256": "19a0a87cbf9e44433076a8187ebddc645948fc72dcb4d8ddfcc9f182f4e5e1cc",
+      "bytes": 5045
     },
     {
       "path": "SPECS/EVENT_FINDING_v1.md",
