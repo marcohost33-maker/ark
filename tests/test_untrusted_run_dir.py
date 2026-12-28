@@ -438,6 +438,33 @@ def test_a_report_that_stdout_cannot_take_is_a_tool_error(run):
     assert done.returncode == 2 and b"cannot write" in done.stderr and Path("/dev/full").exists()
 
 
+def test_an_older_longer_file_outside_leaves_no_rest(run, tmp_path):
+    out = tmp_path / "x.json"
+    out.write_text("x" * 100_000, encoding="utf-8")
+    assert vr.main(["--run", str(run), "--out", str(out), "--strict-exit"]) == 0 and _status(out) == "ACCEPT"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_a_report_outside_has_the_permissions_of_the_umask(run, tmp_path):
+    before = os.umask(0o027)
+    try:
+        assert vr.main(["--run", str(run), "--out", str(tmp_path / "x.json"), "--strict-exit"]) == 0
+    finally:
+        os.umask(before)
+    assert (tmp_path / "x.json").stat().st_mode & 0o777 == 0o640
+
+
+@needs_fifo
+def test_the_reader_of_a_pipe_outside_gets_the_whole_report(run, tmp_path):
+    os.mkfifo(tmp_path / "pipe")
+    args = [sys.executable, str(ROOT / "TOOLS" / "validate_run.py"), "--run", str(run), "--out", str(tmp_path / "pipe")]
+    with subprocess.Popen(args, stdout=subprocess.DEVNULL) as tool:
+        read = subprocess.run([sys.executable, "-c", "import sys; print(open(sys.argv[1]).read())", str(tmp_path / "pipe")],
+                              capture_output=True, text=True, timeout=60)
+        assert tool.wait(timeout=60) == 0
+    assert json.loads(read.stdout)["status"] == "ACCEPT"
+
+
 def test_the_null_device_is_a_report_path(run):
     assert vr.main(["--run", str(run), "--out", os.devnull, "--strict-exit"]) == 0
     assert os.path.exists(os.devnull)

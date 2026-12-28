@@ -976,11 +976,14 @@ def _create_beside(path):
     raise OSError(f"too many temporary files beside {path}")
 
 
-def _is_stdout(path):
-    """True if ``path`` is where standard output goes (``/dev/stdout``, or the file or pipe behind it)."""
+def _is_stdout(f):
+    """True if the open file is where standard output goes (``/dev/stdout``, or the file or pipe behind it).
+
+    Not decided by the path: macOS gives ``/dev/fd/1`` an identity of its own.
+    """
     try:
-        there, stdout = os.stat(path), os.fstat(sys.stdout.fileno())
-    except (OSError, ValueError, AttributeError):  # not there yet; no real stream, or none at all
+        there, stdout = os.fstat(f.fileno()), os.fstat(sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):  # no real stream, or none at all
         return False
     return there.st_ino != 0 and os.path.samestat(there, stdout)  # 0: Windows, not a file on a disk
 
@@ -995,13 +998,17 @@ def _write_report(report, run_dir, out):
     """
     target, inside = _report_path(run_dir, out)
     if not inside:
-        if _is_stdout(out):  # opened a second time, a file would be cut and written over from its start
-            if not kernel_hash.emit(json.dumps(report, indent=2, sort_keys=True)):
-                raise OSError("standard output takes no report")
-            return True
         if os.path.dirname(out):  # "--out report.json" has no directory part
             os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
+        # Opened once (the reader of a pipe takes a close for the end) and cut only if it is not standard output,
+        # where `>>` has something to keep.
+        with open(out, "w", encoding="utf-8", opener=lambda name, flags: os.open(name, flags & ~os.O_TRUNC, 0o666)) as f:
+            if _is_stdout(f):
+                if not kernel_hash.emit(json.dumps(report, indent=2, sort_keys=True)):
+                    raise OSError("standard output takes no report")
+                return True
+            if os.path.isfile(f.fileno()):
+                f.truncate()
             json.dump(report, f, indent=2, sort_keys=True)
         return False
     os.makedirs(os.path.dirname(target), exist_ok=True)
