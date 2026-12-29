@@ -1,0 +1,17 @@
+{
+  "name": "run_provenance_no_graph",
+  "inputs": {
+    "prov": null
+  },
+  "expected": {
+    "status": "REJECT",
+    "neg_ids": [
+      "NEG.PROV.UNREADABLE"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "run",
+    "negative"
+  ]
+}

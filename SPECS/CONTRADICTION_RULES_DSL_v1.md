@@ -1,5 +1,5 @@
 # CONTRADICTION_RULES_DSL_v1
-Version: 1.5.0
+Version: 1.6.0
 Status: DRAFT
 
 Whitelist-based JSON DSL.
@@ -45,8 +45,10 @@ the limits it is judged by. Without rules the gate `contradictions` is `NOT_EVAL
   literal beyond 2^53 - 1 is therefore refused; `1e16` is a double and allowed.
 - A file that is missing, unreadable or malformed, that lies in the run directory, or that is reached through a link
   stored there is a tool error without a report, never a skipped check. The same holds for a path that leads to
-  another file than the one judged, or whose target cannot be told for certain. A copy or hard link of a file of the
-  run cannot be recognised: the rules prove as much as the way they reached the caller.
+  another file than the one judged, or whose target cannot be told for certain. That last comparison is about the
+  identity of the open file: the bytes that are read come from the object that was judged. It says nothing about who
+  wrote them. A copy or hard link of a file of the run cannot be recognised: the rules prove as much as the way they
+  reached the caller.
 - With rules, `--policy` and `--baseline-registry` must not name a file of the run either, by the same test: such a policy
   would soften a rule, such a registry would confirm a limit, both in the name of the caller. The policy is then one that
   cannot be established (`NEG.POLICY.UNREADABLE`), the registry a tool error without a report. The API takes parsed

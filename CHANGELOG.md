@@ -10,6 +10,40 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.6.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag and three new NEG IDs of the gate `provenance`. No
+verdict-loosening, no changed default, no schema changed. Without `--require-provenance` report and exit code of
+`validate_run` are the same as in 1.5.0, except that a policy which waives or softens one of the three new IDs is refused, as for
+every non-downgradable ID.
+
+**Verdict-tightening** (only for callers of the example):
+- `examples/run_pipeline.py` requires the provenance of the run. A graph that does not cover every kernel with its content
+  hash is a REJECT; so is a missing or unusable `prov.json`, which ended without a report before (exit 2, now 1).
+
+### Added
+- `validate_run --require-provenance` (API: `require_provenance`): the run gate checks `provenance/prov.json` and ties it to the
+  kernels it judged (`SPECS/PROVENANCE_MINIMAL_v1.md`, "Provenance of a run"). Until now a graph that was complete in itself
+  passed next to kernels it does not name, or with the hash of other content: the example pipeline printed `ACCEPT` and "minimal
+  graph is complete". New, HARD_FAIL and non-downgradable:
+  - `NEG.PROV.UNREADABLE`: no usable graph under exactly this name; the gate states the `reason`;
+  - `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity states another hash for a kernel than the gate recomputes;
+  - `NEG.PROV.KERNEL_NOT_COVERED`: a kernel is named by no entity, or only without a comparable hash.
+
+  The gate lists the kernels `verified`, `mismatched` and `not_covered`, and the entities it did not compare (`unchecked`). It does not
+  prove who wrote the graph. Test vectors: `TESTVECTORS/run_provenance/`.
+- The example run states the provenance of its five kernels. `version_bump` keeps the digest of that graph in the golden report
+  in lockstep.
+
+### Fixed
+- `validate_prov_min`: a document that is no object, or `edges` that is no list, raised `AttributeError` or `TypeError`; it has
+  findings now.
+- `find_root_bracketed`: `toms748` returned its root as a NumPy scalar, every other method as a `float`.
+
+### Documentation
+- `SPECS/CONTRADICTION_RULES_DSL_v1.md`: the comparison of the file that is read with the one that was judged concerns the identity
+  of the open file, not who wrote its bytes.
+
 ## [1.5.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, one new schema, the gate `contradictions` of the run
@@ -341,7 +375,8 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
-[1.5.0]: https://github.com/marcohost33-maker/ark/compare/ebdb976...HEAD
+[1.6.0]: https://github.com/marcohost33-maker/ark/compare/24285ad...HEAD
+[1.5.0]: https://github.com/marcohost33-maker/ark/compare/ebdb976...24285ad
 [1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...ebdb976
 [1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...7f13c83
 [1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...v1.2.0

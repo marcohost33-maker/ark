@@ -21,6 +21,10 @@ HARD_EXACT = {
     "NEG.BASELINE.INCOMPATIBLE_VERSION",
     "NEG.POLICY.UNREADABLE",
     "NEG.EVENT.NOT_EVALUABLE",
+    # The run has no provenance of its own (PROVENANCE_MINIMAL_v1, "Provenance of a run").
+    "NEG.PROV.UNREADABLE",
+    "NEG.PROV.KERNEL_HASH_MISMATCH",
+    "NEG.PROV.KERNEL_NOT_COVERED",
 }
 SOFT_PREFIXES = ("NEG.CALIB.", "NEG.QA.", "NEG.DYN.", "NEG.METRIC.", "NEG.CONTRADICTION.")
 SOFT_EXACT = {
@@ -48,6 +52,10 @@ NON_DOWNGRADABLE = {
     "NEG.ARCHIVE.SCHEMATRON_FAIL",
     # The policy itself could not be established (issue #33): no policy may waive that.
     "NEG.POLICY.UNREADABLE",
+    # Asked for by the caller; the producer, who may write the policy, must not waive it.
+    "NEG.PROV.UNREADABLE",
+    "NEG.PROV.KERNEL_HASH_MISMATCH",
+    "NEG.PROV.KERNEL_NOT_COVERED",
 }
 
 # Kernel integrity is the reproducibility anchor: missing kernel files are

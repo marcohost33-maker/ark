@@ -1,5 +1,5 @@
 # PROVENANCE_MINIMAL_v1
-Version: 1.5.0
+Version: 1.6.0
 Status: DRAFT
 
 Minimal graph:
@@ -48,4 +48,30 @@ feed each other.
 
 PROV itself orders events without physical clocks. That declared times are compared across activities is a rule
 of ARK, and it takes them as readings of one clock: clocks that differ can cause the finding. It is a WARNING,
-like every `NEG.PROV.*`.
+like every `NEG.PROV.*` above.
+
+## Provenance of a run (normative)
+A correct graph can belong to another run. `validate_run --require-provenance` (API: `require_provenance`) therefore
+checks the graph **and** ties it to the kernels by their content, as in-toto and SLSA tie a statement to its subject
+by digest. It is a requirement of the caller; without it the gate `provenance` stays `NOT_EVALUATED`.
+
+- The graph is the file `provenance/prov.json` of the run, stored under exactly these names, a regular file, I-JSON
+  and valid against `SCHEMAS/prov_min.schema.json`. Anything else, also a missing file, is `NEG.PROV.UNREADABLE`.
+- All constraints above apply, with the severity stated there.
+- An entity **names a kernel** if its `location_ref` is exactly `kernels/<file name>`. No other spelling (`./kernels/...`,
+  a backslash, another case) names one.
+- An entity **covers** the kernel it names if its `hash` equals the `content_hash` of that kernel as the gate recomputes it
+  (`KERNEL_CONTENT_HASH_v1`), not as the kernel states it.
+- `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity names a kernel and states another `jcs-sha256` value. One such entity is
+  enough, also if a second one covers the kernel: `location_ref` says where the entity lies now.
+- `NEG.PROV.KERNEL_NOT_COVERED`: a kernel file of the run, required, optional or additional, that no entity covers and
+  for which no entity states a wrong value. A `hash` that is absent or of another scheme covers nothing.
+
+These three IDs are HARD_FAIL and non-downgradable: the producer writes the graph and may write the `policy.json`, and
+leaving something out must not be better for them than stating it wrongly. A caller who also wants the constraints of the graph
+to stop a run raises their severity in an own `--policy`, or requires `PASS` for the gate.
+
+What it proves: the graph speaks about these kernels. It does not prove who wrote it or that the stated activities
+took place. The producer can hash and describe anything; only a digest from outside the run
+(`--expect-kernel-set`) or a signature adds that. The gate compares nothing but kernels; other entities that state a
+`hash` are listed as `unchecked`. A kernel named by an entity outside the run is not looked for.

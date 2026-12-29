@@ -56,10 +56,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar)
+import kernel_hash  # noqa: E402  (the one digest of a document, stdlib only)
 from ark_semver import SEMVER_RE  # noqa: E402  (the one SemVer grammar)
 
 TOOLS = Path(__file__).resolve().parent
 PROV_EXAMPLE = "examples/minimal_run/provenance/prov.json"
+# The report that the example must give. It holds the digest of the graph, which holds the version.
+GOLDEN_REPORT = "examples/minimal_run/expected/gate_report.json"
 _DEFAULT_MANIFEST_RE = re.compile(
     r'^DEFAULT_MANIFEST = os\.path\.join\("artifacts", "FREEZE_MANIFEST_v([^"]+)\.json"\)$', re.M
 )
@@ -153,6 +156,8 @@ def version_drift(root: Path, version: Optional[str] = None) -> List[str]:
     claimed += [a.get("version") for a in prov.get("agents", []) if a.get("kind") == "tool"]
     if not claimed or any(c != v for c in claimed):
         drift.append(f"{PROV_EXAMPLE}: tool versions {claimed}")
+    if _text(root, GOLDEN_REPORT).count(f'"{kernel_hash.digest(prov)}"') != 1:
+        drift.append(f"{GOLDEN_REPORT}: does not hold the digest of {PROV_EXAMPLE} exactly once")
     return drift
 
 
@@ -216,6 +221,8 @@ def planned_edits(root: Path, old: str, new: str) -> Dict[str, str]:
             "(a non-tool 'version' equal to the old version, or a field in another layout); edit it by hand"
         )
     edits[PROV_EXAMPLE] = prov_new
+    edits[GOLDEN_REPORT] = _text(root, GOLDEN_REPORT).replace(
+        kernel_hash.digest(ark_json.loads(prov)), kernel_hash.digest(expected))  # once: version_drift checked it
 
     old_manifest = root / "artifacts" / f"FREEZE_MANIFEST_v{old}.json"
     data = ark_json.load_path(str(old_manifest))

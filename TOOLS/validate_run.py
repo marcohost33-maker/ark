@@ -31,6 +31,7 @@ import contradiction_rules
 import event_hysteresis
 import kernel_hash
 from ark_semver import SEMVER_RE
+from provenance_validate import validate_prov_min
 from severity_mapping import classify_neg_id, is_non_downgradable
 
 ROOT_ALLOWED_METHODS = {"bisect", "brentq", "brenth", "ridder", "toms748"}
@@ -69,7 +70,7 @@ GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "k
          "plan.baseline", "baseline.registry", "report.schema", "registry.contracts", "events", "metrics",
          "contradictions", "provenance")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
-FOREIGN_GATES = ("registry.contracts", "metrics", "provenance")
+FOREIGN_GATES = ("registry.contracts", "metrics")
 
 # BASELINE_POLICY_v1, "Required fields".
 BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
@@ -80,6 +81,8 @@ EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_
 
 # CONTRADICTION_RULES_DSL_v1, "Rule file": levels of objects and lists. Far below what any interpreter can recurse into.
 MAX_RULES_DEPTH = 40
+# PROVENANCE_MINIMAL_v1, "Provenance of a run": where the graph lies.
+PROVENANCE_FILE = ("provenance", "prov.json")
 _BY_SEVERITY = ("WARNING", "SOFT_FAIL", "HARD_FAIL")
 
 
@@ -468,6 +471,58 @@ def check_contradictions(rules, metrics, baseline):
     return findings, [used[ref] for ref in sorted(used)]
 
 
+def _read_provenance(run_dir):
+    """The graph of the run. ``ValueError`` with a reason that holds neither a path nor text of the producer."""
+    path = run_dir
+    try:
+        for name in PROVENANCE_FILE:  # the stored spelling, as for kernels: the verdict must not depend on the file system
+            if name not in os.listdir(path or os.curdir):
+                raise ValueError(f"{'/'.join(PROVENANCE_FILE)} is not stored under exactly this name")
+            path = os.path.join(path, name)
+        kernel_hash.require_regular_file(path)
+    except OSError:
+        raise ValueError("not a readable, non-empty regular file") from None
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"not readable as I-JSON: {type(exc).__name__}") from None
+    try:
+        validate_json_against_schema(
+            doc, os.path.join(os.path.dirname(__file__), "..", "SCHEMAS", "prov_min.schema.json"))
+    except ValidationError as exc:
+        raise ValueError(f"not a prov_min document: {exc.validator} at {exc.json_path}") from None
+    return doc
+
+
+def check_provenance(run_dir, hashes):
+    """``(neg_ids, members)`` of the graph in ``provenance/prov.json`` (PROVENANCE_MINIMAL_v1, "Provenance of a run").
+
+    ``hashes`` maps every kernel file name to its recomputed content hash, or to ``None`` if it has none.
+    """
+    members = {"digest": None, "reason": None, "verified": [], "mismatched": [], "not_covered": [], "unchecked": []}
+    try:
+        doc = _read_provenance(run_dir)
+    except ValueError as exc:
+        return ["NEG.PROV.UNREADABLE"], {**members, "reason": str(exc)}
+    kernels = {f"kernels/{name}": name for name in hashes}
+    covered, wrong = set(), set()
+    for entity in doc["entities"]:
+        name, stated = kernels.get(entity.get("location_ref")), entity.get("hash")
+        if name is not None and kernel_hash.is_digest(stated):
+            (covered if stated == hashes[name] else wrong).add(name)
+        elif stated is not None:
+            members["unchecked"].append(entity["id"])
+    neg = validate_prov_min(doc)
+    if wrong:
+        neg.append("NEG.PROV.KERNEL_HASH_MISMATCH")
+    missing = hashes.keys() - covered - wrong
+    if missing:
+        neg.append("NEG.PROV.KERNEL_NOT_COVERED")
+    for member, names in (("verified", covered - wrong), ("mismatched", wrong), ("not_covered", missing)):
+        members[member] = [kernel_hash.printable(name) for name in sorted(names)]
+    return neg, {**members, "digest": kernel_hash.digest(doc)}
+
+
 REQUIRED_KERNEL_FILES = (
     "kernel.model.json", "kernel.plan.json", "kernel.events.json", "kernel.schema.json", "kernel.env.json",
 )
@@ -642,7 +697,7 @@ def _run_id(run_dir, _path=os.path):
 
 
 def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None,
-                 contradiction_rules=None):
+                 contradiction_rules=None, require_provenance=False):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -656,6 +711,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
 
     ``contradiction_rules`` is the caller's parsed rule document (``SCHEMAS/contradiction_rules.schema.json``).
     ``RulesError`` if it is malformed.
+
+    ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that covers every kernel into a REJECT.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
@@ -785,6 +842,13 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
                                digest=_document_digest(contradiction_rules),
                                rules=[rule["rule_id"] for rule in contradiction_rules["rules"]])
 
+    provenance = _not_run("provenance")
+    if require_provenance and hashes:  # without a kernel there is nothing to cover, and the kernel gates have said REJECT
+        provenance_negs, provenance_members = check_provenance(run_dir, hashes)
+        for neg in provenance_negs:
+            route(neg)
+        provenance = _gate("provenance", FAIL if provenance_negs else PASS, provenance_negs, **provenance_members)
+
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
     # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
     gate_results.append(_gate(
@@ -815,7 +879,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "events",
         FAIL if event_negs else NOT_EVALUATED if not plan_known or events_stated and not events_known
         else PASS if events_stated else NOT_APPLICABLE, event_negs, **event_members))
-    gate_results.append(contradictions)
+    gate_results += [contradictions, provenance]
     gate_results.extend(_not_run(name) for name in FOREIGN_GATES)
     gate_results.sort(key=lambda gate: GATES.index(gate["gate"]))
 
@@ -1103,6 +1167,12 @@ def main(argv=None):
         "(SPECS/CONTRADICTION_RULES_DSL_v1.md). A file of the run is refused, here and for --policy and "
         "--baseline-registry.",
     )
+    ap.add_argument(
+        "--require-provenance",
+        action="store_true",
+        help="REJECT unless provenance/prov.json of the run is usable and names every kernel with its recomputed "
+        "content hash (SPECS/PROVENANCE_MINIMAL_v1.md).",
+    )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -1120,7 +1190,7 @@ def main(argv=None):
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
                                   expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,
-                                  contradiction_rules=rules)
+                                  contradiction_rules=rules, require_provenance=args.require_provenance)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")

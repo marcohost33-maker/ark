@@ -142,13 +142,46 @@ def test_the_pipeline_reports_what_its_stages_found(tmp_path, monkeypatch, capsy
 
 
 @pytest.mark.parametrize("prov", [None, "{", "{}", '{"entities": [], "entities": []}'])
-def test_a_stage_that_cannot_run_leaves_no_verdict(tmp_path, monkeypatch, capsys, prov):
+def test_a_missing_or_unusable_graph_is_a_reject(tmp_path, monkeypatch, capsys, prov):
+    """Leaving the graph out is a finding about the run (since 1.6.0), before it was a failure of the tool (exit 2)."""
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    path = run / "provenance" / "prov.json"
+    path.unlink() if prov is None else path.write_text(prov, encoding="utf-8")
+    assert _main(_load_pipeline(), monkeypatch, run) == 1
+    assert capsys.readouterr().out.startswith("STATUS=REJECT ")
+    items = {item["gate_id"]: item for item in _read(run / "reports" / "evidence_profile.json")["items"]}
+    assert (items["ARK-KERNEL"]["neg_ids"], items["ARK-PROV"]["neg_ids"]) == ([], ["NEG.PROV.UNREADABLE"])
+
+
+def test_a_graph_of_another_run_is_a_reject(tmp_path, monkeypatch, capsys):
+    """The pipeline printed ACCEPT and "minimal graph is complete" next to a hash that is not the kernel's."""
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    path = run / "provenance" / "prov.json"
+    doc = _read(path)
+    next(e for e in doc["entities"] if e["kind"] == "kernel")["hash"] = "jcs-sha256:" + "0" * 64
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    assert _main(_load_pipeline(), monkeypatch, run) == 1
+    assert "prov_neg=1" in capsys.readouterr().out
+
+
+def test_without_a_kernel_the_profile_claims_nothing_about_the_graph(tmp_path):
+    run = tmp_path / "run"
+    shutil.copytree(EXAMPLE, run)
+    for path in (run / "kernels").iterdir():
+        path.unlink()
+    profile = _load_pipeline().run_pipeline(str(run))["evidence_profile"]
+    assert profile["status"] == "REJECT" and profile["items"][1]["summary"].startswith("not evaluated")
+
+
+@pytest.mark.parametrize("policy", ["{", '{"waivers": ["NEG.PROV.UNREADABLE"]}'])
+def test_a_stage_that_cannot_run_leaves_no_verdict(tmp_path, monkeypatch, capsys, policy):
     run = tmp_path / "run"
     shutil.copytree(EXAMPLE, run)
     pipeline = _load_pipeline()
     assert _main(pipeline, monkeypatch, run) == 0  # an older ACCEPT
-    path = run / "provenance" / "prov.json"
-    path.unlink() if prov is None else path.write_text(prov, encoding="utf-8")
+    (run / "policy.json").write_text(policy, encoding="utf-8")
     assert _main(pipeline, monkeypatch, run) == 2
     assert "no result" in capsys.readouterr().err
     assert list((run / "reports").iterdir()) == []
@@ -161,7 +194,7 @@ def test_a_named_pipe_does_not_block_the_pipeline(tmp_path):
     (run / "provenance" / "prov.json").unlink()
     os.mkfifo(run / "provenance" / "prov.json")
     done = subprocess.run([sys.executable, str(ROOT / "examples" / "run_pipeline.py"), "--run", str(run)], capture_output=True, timeout=60)
-    assert done.returncode == 2 and b"not a regular file" in done.stderr
+    assert done.returncode == 1 and b"STATUS=REJECT" in done.stdout
 
 
 @pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs /dev/full")

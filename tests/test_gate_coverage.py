@@ -151,6 +151,8 @@ def test_the_trigger_table_is_complete():
     elsewhere = {"NEG.KERNEL.MISSING_", "NEG.POLICY.UNREADABLE", "NEG.REPORT.SCHEMA_INVALID"}
     # Only with rules of the caller: tests/test_run_rules.py.
     elsewhere |= {f"NEG.CONTRADICTION.{code}" for code in ("UNKNOWN_METRIC", "MISSING_BASELINE", "EVAL_ERROR")}
+    # Only with require_provenance: tests/test_run_provenance.py.
+    elsewhere |= {f"NEG.PROV.{code}" for code in ("UNREADABLE", "KERNEL_HASH_MISMATCH", "KERNEL_NOT_COVERED")}
     files = {f"NEG.KERNEL.MISSING_{f.split('.')[1].upper()}" for f in vr.REQUIRED_KERNEL_FILES}
     assert literals - elsewhere == set(TRIGGERS) - files
     assert elsewhere <= literals and files <= set(TRIGGERS)

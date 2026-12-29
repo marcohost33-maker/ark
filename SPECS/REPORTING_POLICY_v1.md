@@ -1,5 +1,5 @@
 # REPORTING_POLICY_v1
-Version: 1.5.0
+Version: 1.6.0
 Status: DRAFT
 
 Required outputs:
@@ -49,7 +49,8 @@ A verdict covers only what was looked at. `gate_results` therefore names every s
 | `events` | 3 event detection, if the plan states `payload.events` (`SPECS/EVENT_FINDING_v1.md`) |
 | `report.schema` | 9 self-schema validation |
 | `contradictions` | 5 contradiction scan, if the caller supplies rules (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate") |
-| `registry.contracts`, `metrics`, `provenance` | 2, 4 and 6, performed by other tools |
+| `provenance` | 6 provenance validation, if the caller requires it (`SPECS/PROVENANCE_MINIMAL_v1.md`, "Provenance of a run") |
+| `registry.contracts`, `metrics` | 2 and 4, performed by other tools |
 
 Report generation (8) is the act of writing the report. Each entry has
 `gate`, `result` and `neg_ids` (sorted, unique); `policy` adds `source` (`caller`: `--policy` or the
@@ -63,7 +64,9 @@ adds `ignored` (entries of `kernels/` that are no kernel files and were not open
 are `null` if nothing was evaluated, except `reason` with `NEG.EVENT.NOT_EVALUABLE`. `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
 `null`). `contradictions` adds, only if the caller supplied rules and they were evaluated, `digest` (`jcs-sha256` of the rule
 document), `rules` (every `rule_id`, in the order of the file) and `findings` (list of `rule_id`, `neg_id`, `severity` as the rule
-states it, `detail`); without rules the entry has no further member. In file names and `run_id`, code points that
+states it, `detail`); without rules the entry has no further member. `provenance` adds, only if the caller requires it,
+`digest` (`jcs-sha256` of the graph, or `null`), `reason` (why there is no usable graph, or `null`), `verified`, `mismatched` and
+`not_covered` (kernel file names) and `unchecked` (ids of the entities whose stated `hash` was not compared). In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
 | `result` | Meaning |
@@ -72,7 +75,7 @@ I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) ar
 | `FAIL` | the check found the listed `neg_ids`; exactly the entries with a non-empty list |
 | `NOT_VERIFIED` | `kernel.content_hash` only: at least one value could not be checked, none is wrong |
 | `NOT_APPLICABLE` | the run holds nothing to check (no root method pinned: the default applies; no baseline selected; no event parameters stated; no policy) |
-| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`, `baseline.registry` and `contradictions`: the caller supplies nothing) or it is another tool's step |
+| `NOT_EVALUATED` | the check did not run, because its input is missing (for `kernel.set`, `baseline.registry`, `contradictions` and `provenance`: the caller asks for nothing) or it is another tool's step |
 
 - `metrics` of the report lists the values that the caller's rules refer to, sorted by `name`: `name` as in the rule, `value`, and
   `origin`: `claimed` (stated by the producer in `kernel.metrics.json`, not recomputed) or `registered` (from the baseline that

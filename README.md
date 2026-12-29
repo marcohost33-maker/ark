@@ -4,7 +4,7 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.5.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.6.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
 - `SCHEMAS/` — 7 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector, baseline_registry, calibration_report, contradiction_rules).
@@ -20,7 +20,7 @@ Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack
   `version_bump` (Release-Ablauf VERSIONING_POLICY §5 als ein Befehl).
 - `requirements-runtime.txt` / `requirements-ci.txt` — Hash-Locks (sha256 je Artefakt), erzeugt aus
   `requirements-*.in`; installiert nur mit `--require-hashes` (Ablauf: `docs/RELEASE_HARDENING.md` §4).
-- `TESTVECTORS/` — Testfälle je Werkzeug (baseline, calibration, contradiction, event, exit, kernel_hash, provenance, report, run_events, run_rules, severity).
+- `TESTVECTORS/` — Testfälle je Werkzeug (baseline, calibration, contradiction, event, exit, kernel_hash, provenance, report, run_events, run_provenance, run_rules, severity).
 - `artifacts/FREEZE_MANIFEST_v<VERSION>.json` — SHA-256 je Datei (Integritäts-Anker); Manifeste früherer
   Versionen bleiben als historischer Datensatz liegen.
 - `artifacts/RELEASE_BUNDLE_v<VERSION>.sha256` — gepinnter SHA-256 des Release-Bundles

@@ -15,7 +15,7 @@
       ],
       "gate_id": "ARK-PROV",
       "neg_ids": [],
-      "summary": "provenance minimal graph is complete"
+      "summary": "provenance graph is complete and covers every kernel"
     }
   ],
   "run_id": "minimal_run",

@@ -101,6 +101,8 @@ def _check_order(ents: set, edges: Dict[str, List[tuple]], starts: Dict[str, Any
 
 
 def validate_prov_min(doc: Dict[str, Any]) -> List[str]:
+    """Sorted NEG IDs of the graph. What is no object, or no list where one belongs, holds nothing and is a finding."""
+    doc = doc if isinstance(doc, dict) else {}
     neg: List[str] = []
     ent_ids = _node_ids(doc.get("entities", []), neg)
     act_ids = _node_ids(doc.get("activities", []), neg)
@@ -115,7 +117,8 @@ def validate_prov_min(doc: Dict[str, Any]) -> List[str]:
     gen_count = {eid: 0 for eid in ents}
     assoc_count = {aid: 0 for aid in acts}
     edges: Dict[str, List[tuple]] = {etype: [] for etype in EDGE_ENDPOINTS}
-    for e in doc.get("edges", []):
+    links = doc.get("edges")
+    for e in links if isinstance(links, list) else []:
         etype = e.get("type") if isinstance(e, dict) else None
         if not isinstance(etype, str) or etype not in EDGE_ENDPOINTS:
             neg.append("NEG.PROV.UNKNOWN_EDGE_TYPE")

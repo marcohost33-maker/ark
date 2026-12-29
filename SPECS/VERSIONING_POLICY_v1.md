@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.5.0
+Version: 1.6.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
@@ -23,7 +23,8 @@ and by the tag gate in `.github/workflows/release.yml` (every release).
   (`artifacts/FREEZE_MANIFEST_v<VERSION>.json`, which must exist and whose `artifact` field
   reads `ARK-Core_v<VERSION>_freeze`), `version` in `CITATION.cff`,
   the version line of `AGENTS.md`, the `**Status:**` line of `README.md`, the tool/agent
-  version claimed by `examples/minimal_run/provenance/prov.json`, the bundle pin
+  version claimed by `examples/minimal_run/provenance/prov.json` and the digest of that graph in
+  `examples/minimal_run/expected/gate_report.json`, the bundle pin
   `artifacts/RELEASE_BUNDLE_v<VERSION>.sha256` (exists; its digest is checked by every CI build)
   and a `## [<VERSION>]` section in `CHANGELOG.md`. The rules are code in one place,
   `TOOLS/version_bump.py` (`version_drift`), which the PR gate imports.

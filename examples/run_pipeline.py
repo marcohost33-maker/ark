@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Minimal, deterministic end-to-end ARK pipeline (issue #17).
 
-Flow:  validate_run  ->  provenance validation  ->  report/evidence profile.
+Flow:  validate_run (kernels, then provenance of the run)  ->  report/evidence profile.
 
 Run:
     py examples/run_pipeline.py --run examples/minimal_run
 
-The profile carries one status for all stages: the worst of the gate's and the provenance findings'.
+The profile carries the status of the gate, which judges kernels and provenance together.
 Exit code as ``validate_run --strict-exit``: 0 ACCEPT / ACCEPT_WITH_NOTES, 1 REJECT, 3 REVIEW, 2 when a
 stage could not run (then no older artifact is left behind) or the result line could not be written.
 
@@ -28,11 +28,8 @@ sys.path.insert(0, os.path.join(ROOT, "TOOLS"))
 import ark_json  # noqa: E402
 import validate_run as vr  # noqa: E402
 from jsonschema import Draft202012Validator, ValidationError  # noqa: E402
-from provenance_validate import validate_prov_min  # noqa: E402
-from severity_mapping import classify_neg_id  # noqa: E402
 
 SCHEMAS = os.path.join(ROOT, "SCHEMAS")
-STATUSES = ("ACCEPT", "ACCEPT_WITH_NOTES", "REVIEW", "REJECT")  # from best to worst
 
 
 def _read_json(path: str) -> dict:
@@ -44,36 +41,24 @@ def _validator(schema_name: str) -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=vr.strict_format_checker())
 
 
-def _status(neg_ids: list, policy: dict) -> str:
-    """Status of findings of another tool under the policy of the run gate (severity_mapping)."""
-    levels = {classify_neg_id(neg, policy, policy.get("known_issues", []), policy.get("waivers", [])) for neg in neg_ids}
-    return "REJECT" if "HARD_FAIL" in levels else "REVIEW" if "SOFT_FAIL" in levels else STATUSES[bool(levels)]
-
-
 def _summary(clean: str, neg_ids: list) -> str:
     return f"{len(neg_ids)} finding(s), see neg_ids" if neg_ids else clean
 
 
 def run_pipeline(run_dir: str) -> dict:
-    """Execute the three stages; return {gate_report, prov_neg_ids, evidence_profile}."""
-    # Stage 1 — gate validation (also self-validates the report schema).
-    policy, _source = vr._resolve_policy(run_dir, None)
-    gate_report = vr.validate_run(run_dir)
-    gate_neg_ids = [neg for key in ("hard_fail", "soft_fail", "warnings", "known_issues") for neg in gate_report[key]]
+    """Execute the stages; return {gate_report, prov_neg_ids, evidence_profile}."""
+    # Stages 1 and 2 — the run gate. With ``require_provenance`` it also checks that the graph is usable and speaks about
+    # the kernels it judged: a graph that is complete in itself may state the hash of any other file.
+    gate_report = vr.validate_run(run_dir, require_provenance=True)
+    prov_gate = next(gate for gate in gate_report["gate_results"] if gate["gate"] == "provenance")
+    prov_neg_ids = prov_gate["neg_ids"]
+    gate_neg_ids = [neg for key in ("hard_fail", "soft_fail", "warnings", "known_issues") for neg in gate_report[key]
+                    if neg not in prov_neg_ids]
 
-    # Stage 2 — provenance: schema shape + semantic minimal-graph check.
-    prov_path = os.path.join(run_dir, "provenance", "prov.json")
-    if os.path.exists(prov_path) and not os.path.isfile(prov_path):  # a named pipe would block for ever
-        raise OSError(f"not a regular file: {prov_path}")
-    prov_doc = _read_json(prov_path)
-    _validator("prov_min.schema.json").validate(prov_doc)  # raises on bad shape
-    prov_neg_ids = validate_prov_min(prov_doc)
-
-    # Stage 3 — evidence profile (REPORTING_POLICY_v1). The gate says NOT_EVALUATED about provenance,
-    # so its status alone must not stand for both stages.
+    # Stage 3 — evidence profile (REPORTING_POLICY_v1).
     evidence_profile = {
         "run_id": gate_report["run_id"],
-        "status": max(gate_report["status"], _status(prov_neg_ids, policy), key=STATUSES.index),
+        "status": gate_report["status"],
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "items": [
             {
@@ -84,7 +69,9 @@ def run_pipeline(run_dir: str) -> dict:
             },
             {
                 "gate_id": "ARK-PROV",
-                "summary": _summary("provenance minimal graph is complete", prov_neg_ids),
+                "summary": _summary(
+                    "provenance graph is complete and covers every kernel" if prov_gate["result"] == vr.PASS
+                    else "not evaluated: the run has no kernel to cover", prov_neg_ids),
                 "evidence_refs": ["provenance/prov.json"],
                 "neg_ids": prov_neg_ids,
             },

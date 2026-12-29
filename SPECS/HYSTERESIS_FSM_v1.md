@@ -1,5 +1,5 @@
 # HYSTERESIS_FSM_v1
-Version: 1.5.0
+Version: 1.6.0
 Status: DRAFT
 
 State machine:
