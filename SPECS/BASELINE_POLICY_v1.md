@@ -1,5 +1,5 @@
 # BASELINE_POLICY_v1
-Version: 1.4.0
+Version: 1.7.0
 Status: DRAFT
 
 Baselines are explicit artifacts stored as `kernel.baseline.json`.
@@ -38,7 +38,8 @@ For a selected baseline:
 | `NEG.BASELINE.INVALID_SELECTION_POLICY` | `selection_policy` is missing or empty; its content is not interpreted | SOFT_FAIL |
 | `NEG.BASELINE.INVALID_CREATED_UTC` | `created_utc` is not an RFC 3339 `date-time` | SOFT_FAIL |
 
-Not checked: whether the snapshot fits the run.
+Not checked: whether the snapshot fits the run. Rules of the caller can compare both
+(`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"), if the baseline is registered.
 
 ## Baseline registry
 "No in-place mutation" and "baseline drift requires new baseline_id or version bump" cannot be seen from one
@@ -58,6 +59,7 @@ plan fixes one, its `baseline_version`:
 
 - A registry that is missing, unreadable or malformed is a tool error without a report, never a skipped check.
 - The registry proves as much as the way it reached the caller: one taken from the run directory proves nothing.
+  With `--contradiction-rules` it is refused (`CONTRADICTION_RULES_DSL_v1`).
 - `REGISTRY_MISMATCH` can be softened, also by the `policy.json` of the run. A caller who does not want that
   passes an own `--policy`. The kernel set digest (`KERNEL_CONTENT_HASH_v1`, section 4) fixes one run
   completely; the registry fixes the baseline over many runs.

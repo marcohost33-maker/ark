@@ -1,0 +1,38 @@
+{
+  "name": "run_rules_metric_left_out",
+  "inputs": {
+    "contradiction_rules": {
+      "type": "ark.contradiction_rules.v1",
+      "rules": [
+        {
+          "rule_id": "CAL_1",
+          "when": {
+            "gt": [
+              "METRIC.ece_quantile_10",
+              0.05
+            ]
+          },
+          "neg_id": "NEG.CALIB.ECE_LIMIT",
+          "severity": "HARD_FAIL",
+          "summary": "ECE above 0.05"
+        }
+      ]
+    },
+    "kernel_metrics": {
+      "metric_snapshot": {
+        "METRIC.ece_quantile_15": 0.01
+      }
+    }
+  },
+  "expected": {
+    "status": "REJECT",
+    "neg_ids": [
+      "NEG.CONTRADICTION.UNKNOWN_METRIC"
+    ]
+  },
+  "tags": [
+    "contradiction",
+    "run",
+    "negative"
+  ]
+}

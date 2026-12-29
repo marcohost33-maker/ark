@@ -10,6 +10,120 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.7.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, two new NEG IDs of the gate `metrics`, one new command line. No
+verdict-loosening, no changed default, no schema changed. Without `--recompute-metrics` report and exit code of `validate_run` are
+the same as in 1.6.0, except for the tightening below and for a policy that names one of the new IDs as waived, known or with another
+severity, which is refused as for every non-downgradable ID.
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: `kernel.predictions.json` is a canonical kernel name, so another case of it (`kernel.PREDICTIONS.json`) is
+  `NEG.KERNEL.NAME_CASE_MISMATCH`, as for `kernel.baseline.json` and `kernel.metrics.json`.
+
+### Added
+- `validate_run --recompute-metrics` (API: `recompute_metrics`): the run gate computes ECE, MCE, the Brier metrics and the number of
+  pairs from the forecasts and outcomes in the optional `kernel.predictions.json` (`SPECS/CALIBRATION_v1.md`, "Recomputed in the run
+  gate"). Until now a rule of the caller judged the number that the producer wrote down: an ECE of 0.25 stated as 0.01 passed a limit of
+  0.05. Rules judge the recomputed value now, and never fall back to the claim. New, HARD_FAIL and non-downgradable:
+  - `NEG.RECOMPUTE.NOT_EVALUABLE`: no usable pairs, or claims for more than 16 different bins; the gate states the `reason`;
+  - `NEG.RECOMPUTE.CLAIM_MISMATCH`: a claimed value differs from the recomputed one by more than 0.000001.
+
+  It does not prove that the pairs are the right ones or all of them; `METRIC.pairs` lets a rule demand a minimum. Test vectors:
+  `TESTVECTORS/run_recompute/`.
+- `calibration.py --bins B --strategy S FILE` prints the calibration report of such a kernel, so that a producer states the same numbers.
+
+### Changed
+- `calibration` adds in integers per denominator: two to four times faster, the same exact results.
+
+## [1.6.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag and four new NEG IDs of the gate `provenance`, one new option of `kernel_hash`. No
+verdict-loosening, no changed default, no schema changed. Without `--require-provenance` report and exit code of
+`validate_run` are the same as in 1.5.0, with two exceptions: a policy that
+names one of the new IDs as waived, known or with another severity is refused, as for every non-downgradable ID; and the
+abbreviation `--require` is ambiguous now (exit 2), it stood for `--require-content-hash`. Write options in full.
+
+**Verdict-tightening** (only for callers of the example):
+- `examples/run_pipeline.py` requires the provenance of the run. A graph that does not cover every kernel with its content
+  hash is a REJECT; so is a missing or unusable `prov.json`, which ended without a report before (exit 2, now 1).
+
+### Added
+- `validate_run --require-provenance` (API: `require_provenance`): the run gate checks `provenance/prov.json` and ties it to the
+  kernels it judged (`SPECS/PROVENANCE_MINIMAL_v1.md`, "Provenance of a run"). Until now a graph that was complete in itself
+  passed next to kernels it does not name, or with the hash of other content: the example pipeline printed `ACCEPT` and "minimal
+  graph is complete". New, HARD_FAIL and non-downgradable:
+  - `NEG.PROV.UNREADABLE`: no usable graph under exactly this name; the gate states the `reason`;
+  - `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity states another hash for a kernel than the gate recomputes, also a
+    malformed one (`JCS-SHA256:...`);
+  - `NEG.PROV.KERNEL_NOT_COVERED`: a kernel is named by no entity, or only without a comparable hash;
+  - `NEG.PROV.KERNEL_ABSENT`: an entity names a kernel that the run does not have. An optional kernel (baseline, metrics) that was
+    removed later shows nowhere else.
+
+  The gate lists the kernels `verified`, `mismatched`, `not_covered` and `absent`, and the entities it did not compare (`unchecked`). It does not
+  prove who wrote the graph. Test vectors: `TESTVECTORS/run_provenance/`.
+- `kernel_hash --entities DIR` (API: `directory_entities`) prints the kernel entities of such a graph for the producer of a run.
+- The example run states the provenance of its five kernels. `version_bump` keeps the digest of that graph in the golden report
+  in lockstep.
+
+### Fixed
+- `examples/run_pipeline.py`: with `--out-dir` the profile referred to `reports/gate_report.json` in the run, which may be an older
+  report or one planted there; a run too large for the memory ended in a traceback (exit 1) and left an older `ACCEPT` in place; an
+  option given twice took the last value.
+- `validate_prov_min`: a document that is no object, or `edges` that is no list, raised `AttributeError` or `TypeError`; it has
+  findings now.
+- `find_root_bracketed`: `toms748` returned its root as a NumPy scalar, every other method as a `float`.
+
+### Documentation
+- `SPECS/CONTRADICTION_RULES_DSL_v1.md`: the comparison of the file that is read with the one that was judged concerns the identity
+  of the open file, not who wrote its bytes.
+
+## [1.5.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, one new schema, the gate `contradictions` of the run
+gate. No verdict-loosening, no new NEG ID, no changed default, no existing schema changed. Without `--contradiction-rules` report
+and exit code are the same as in 1.4.0, except for the tightenings and the fixes below.
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: `kernel.metrics.json` is a canonical kernel name, so another case of it (`kernel.METRICS.json`) is
+  `NEG.KERNEL.NAME_CASE_MISMATCH`, as for `kernel.baseline.json`.
+- Every tool: an option with a value given more than once is a usage error (exit 2), by the one parser `TOOLS/ark_cli.py`.
+  argparse kept the last value and nobody was told: of two `--expect-kernel-set` or `--policy` the first had no effect,
+  `release_bundle --verify BAD --verify GOOD` was "ok", and `freeze_manifest --add A --add B` pinned `B` alone.
+
+### Security
+- `validate_run --out`: a path through a *relative* link of the caller (`latest -> ../run/reports`) was taken for one outside the
+  run. The report was then written through a link that the producer of the run had planted there, over any file the caller may
+  write (CWE-59; the protection of 1.3.0 held for absolute links only). On Windows `link\..\` was read as on POSIX, with the same
+  effect behind a junction. Links are now followed as the system follows them, and a path that the tool and the system
+  resolve differently is a tool error. Found by a test against the operating system on random paths, which stays.
+- `validate_run --out`: the same through a link of the caller to the *file* (`latest.json -> run/reports/gate_report.json`). Only
+  the directory of `--out` was judged, not its last name. Such a report now replaces the entry in the run, and after a
+  failure the older report there is removed.
+- `validate_run`: a link that is stored in the run was taken for a file if its absolute path was longer than the system
+  allows (`os.path.islink` answers `False` to every error; compare CVE-2025-4517). What cannot be looked at is a tool error now.
+
+### Fixed
+- `validate_run --out /dev/stdout`: the path of the report was printed as well, in a file over the start of the report, in a pipe
+  behind its end, with exit code 0. Standard output now holds the report and nothing else, and `>>` keeps what was there.
+- `release_bundle --verify ""` (an unset variable) ended in a traceback; it is an unreadable file (exit 2).
+
+### Added
+- `validate_run --contradiction-rules FILE` (API: `contradiction_rules`, `load_contradiction_rules`): the run gate evaluates rules
+  of its caller (`SPECS/CONTRADICTION_RULES_DSL_v1.md`, "Rules in the run gate"). The report names their digest, every
+  `rule_id`, the findings and the values they refer to. The producer of a run cannot
+  - supply rules: a file in the run directory, or reached through a link stored there, is a tool error; with rules this holds for
+    `--policy` and `--baseline-registry` too, and the file that is read is compared with the one that was judged;
+  - soften them: the `policy.json` of the run has no effect on their findings, only a policy of the caller has;
+  - starve them: a rule whose metric is missing or no finite number counts with its own severity, like a hit;
+  - choose the limit: `baseline.METRIC.*` exists only for a baseline that `--baseline-registry` confirms.
+
+  A rule cannot report the IDs of other checks (`NEG.KERNEL.*` and the like).
+- `kernel.metrics.json`, an optional kernel: the metrics a run claims, as `payload.metric_snapshot`, in the form of a baseline. It is
+  covered by the kernel set digest. The gate does not recompute them.
+- `SCHEMAS/contradiction_rules.schema.json`, the closed format of the rule file. An unusable file is a tool error without a
+  report. Test vectors: `TESTVECTORS/run_rules/`.
+
 ## [1.4.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** One new NEG ID, one new tool, one new schema, the gate `events`
@@ -295,7 +409,10 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
-[1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...HEAD
+[1.7.0]: https://github.com/marcohost33-maker/ark/compare/29681f9...HEAD
+[1.6.0]: https://github.com/marcohost33-maker/ark/compare/24285ad...29681f9
+[1.5.0]: https://github.com/marcohost33-maker/ark/compare/ebdb976...24285ad
+[1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...ebdb976
 [1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...7f13c83
 [1.2.0]: https://github.com/marcohost33-maker/ark/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/marcohost33-maker/ark/releases/tag/v1.1.0

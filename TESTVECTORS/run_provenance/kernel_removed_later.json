@@ -1,0 +1,108 @@
+{
+  "name": "run_provenance_kernel_removed_later",
+  "inputs": {
+    "prov": {
+      "entities": [
+        {
+          "id": "entity:kernel.env",
+          "kind": "kernel",
+          "hash": "jcs-sha256:6b07f4497fbec8b3615042c8826763f63f85c57b13b5552ba035ef8305c7958c",
+          "location_ref": "kernels/kernel.env.json"
+        },
+        {
+          "id": "entity:kernel.events",
+          "kind": "kernel",
+          "hash": "jcs-sha256:efdb6ff1cfe52c3cbdaef50417e525622e92ba38f6647177ee85bc6e942afa6d",
+          "location_ref": "kernels/kernel.events.json"
+        },
+        {
+          "id": "entity:kernel.model",
+          "kind": "kernel",
+          "hash": "jcs-sha256:bdfad9d399f4b0adddbc73934d87f885215f509acb98b212d20882fd275fbaa2",
+          "location_ref": "kernels/kernel.model.json"
+        },
+        {
+          "id": "entity:kernel.plan",
+          "kind": "kernel",
+          "hash": "jcs-sha256:b8af3f7b05d4894c41fad67dcc159309fb3f08a2b7a2c4efb28e219670b61525",
+          "location_ref": "kernels/kernel.plan.json"
+        },
+        {
+          "id": "entity:kernel.schema",
+          "kind": "kernel",
+          "hash": "jcs-sha256:a8e840d0c91403db0bbc86c81e00e88c9675de5eefca398fa8aae72f82856891",
+          "location_ref": "kernels/kernel.schema.json"
+        },
+        {
+          "id": "entity:kernel.baseline",
+          "kind": "kernel",
+          "hash": "jcs-sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "location_ref": "kernels/kernel.baseline.json"
+        }
+      ],
+      "activities": [
+        {
+          "id": "activity:plan_run",
+          "kind": "planning",
+          "start_utc": null,
+          "end_utc": null
+        }
+      ],
+      "agents": [
+        {
+          "id": "agent:producer",
+          "kind": "person",
+          "name": "producer of the run"
+        }
+      ],
+      "edges": [
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.env",
+          "dst": "activity:plan_run"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.events",
+          "dst": "activity:plan_run"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.model",
+          "dst": "activity:plan_run"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.plan",
+          "dst": "activity:plan_run"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.schema",
+          "dst": "activity:plan_run"
+        },
+        {
+          "type": "wasAssociatedWith",
+          "src": "activity:plan_run",
+          "dst": "agent:producer"
+        },
+        {
+          "type": "wasGeneratedBy",
+          "src": "entity:kernel.baseline",
+          "dst": "activity:plan_run"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "REJECT",
+    "neg_ids": [
+      "NEG.PROV.KERNEL_ABSENT"
+    ]
+  },
+  "tags": [
+    "provenance",
+    "run",
+    "negative"
+  ]
+}

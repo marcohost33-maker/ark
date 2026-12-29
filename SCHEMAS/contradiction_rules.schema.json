@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "schema://contradiction_rules.schema.json",
+  "type": "object",
+  "required": [
+    "type",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "type": {
+      "const": "ark.contradiction_rules.v1"
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "when",
+          "neg_id",
+          "severity",
+          "summary"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]+(?![\\s\\S])"
+          },
+          "when": {
+            "$ref": "#/$defs/expression"
+          },
+          "neg_id": {
+            "type": "string",
+            "pattern": "^NEG\\.(CALIB|CONTRADICTION|DYN|METRIC|QA)\\.[A-Z][A-Z0-9_]*(?![\\s\\S])",
+            "not": {
+              "enum": [
+                "NEG.CONTRADICTION.INVALID_STRUCTURE",
+                "NEG.CONTRADICTION.UNKNOWN_OPERATOR",
+                "NEG.CONTRADICTION.INVALID_SEVERITY",
+                "NEG.CONTRADICTION.TYPE_MISMATCH",
+                "NEG.CONTRADICTION.UNKNOWN_METRIC",
+                "NEG.CONTRADICTION.MISSING_BASELINE",
+                "NEG.CONTRADICTION.EVAL_ERROR"
+              ]
+            }
+          },
+          "severity": {
+            "enum": [
+              "HARD_FAIL",
+              "SOFT_FAIL",
+              "WARNING"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "expression": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "gt": {
+          "$ref": "#/$defs/operands"
+        },
+        "ge": {
+          "$ref": "#/$defs/operands"
+        },
+        "lt": {
+          "$ref": "#/$defs/operands"
+        },
+        "le": {
+          "$ref": "#/$defs/operands"
+        },
+        "eq": {
+          "$ref": "#/$defs/operands"
+        },
+        "ne": {
+          "$ref": "#/$defs/operands"
+        },
+        "all": {
+          "$ref": "#/$defs/expressions"
+        },
+        "any": {
+          "$ref": "#/$defs/expressions"
+        },
+        "not": {
+          "$ref": "#/$defs/expression"
+        }
+      }
+    },
+    "expressions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/expression"
+      }
+    },
+    "operands": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": [
+          "number",
+          "string"
+        ],
+        "pattern": "^(baseline\\.)?METRIC\\.."
+      }
+    }
+  }
+}

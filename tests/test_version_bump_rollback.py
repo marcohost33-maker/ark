@@ -148,6 +148,27 @@ def _set_prov(repo: Path, mutate) -> None:
     data = json.loads(path.read_text(encoding="utf-8"))
     text = mutate(data, path.read_text(encoding="utf-8"))
     path.write_text(text, encoding="utf-8", newline="\n")
+    golden = repo / version_bump.GOLDEN_REPORT  # holds the digest of the graph
+    digest = version_bump.kernel_hash.digest
+    golden.write_text(golden.read_text(encoding="utf-8").replace(digest(data), digest(json.loads(text))), encoding="utf-8", newline="\n")
+
+
+def test_a_golden_report_of_another_graph_is_drift(tmp_path):
+    repo, old, new = _prepare(tmp_path)
+    golden = repo / version_bump.GOLDEN_REPORT
+    stale = golden.read_bytes()
+    _set_prov(repo, lambda d, t: t.replace("producer of the run", "somebody else", 1))
+    golden.write_bytes(stale)
+    assert version_bump.version_drift(repo, old) == [
+        f"{version_bump.GOLDEN_REPORT}: does not hold the digest of {version_bump.PROV_EXAMPLE} exactly once"]
+
+
+def test_a_digest_that_stands_twice_in_the_golden_report_is_drift(tmp_path):
+    repo, old, new = _prepare(tmp_path)
+    golden = repo / version_bump.GOLDEN_REPORT
+    digest = version_bump.kernel_hash.digest(json.loads((repo / PROV).read_text(encoding="utf-8")))
+    golden.write_text(golden.read_text(encoding="utf-8").replace('"minimal_run"', f'"{digest}"'), encoding="utf-8", newline="\n")
+    assert len(version_bump.version_drift(repo, old)) == 1
 
 
 @pytest.mark.parametrize("case", ["non-tool-agent-version", "compact-layout"])

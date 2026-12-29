@@ -31,7 +31,7 @@ def find_root_bracketed(g: Callable[[float], float], bracket: Tuple[float,float]
         return RootResult(None, False, 0, method, "no sign change bracket")
     try:
         sol = root_scalar(g, bracket=[a,b], method=method, xtol=xtol, rtol=rtol, maxiter=maxiter)
-        root = sol.root if sol.converged else None
+        root = float(sol.root) if sol.converged else None  # toms748 hands out a NumPy scalar
         return RootResult(root, bool(sol.converged), int(getattr(sol,'iterations',0) or 0), method,
                           str(getattr(sol,'flag','')), None if root is None else float(g(root)))
     except Exception as e:

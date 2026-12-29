@@ -28,11 +28,12 @@ from typing import Dict, List, Set, Tuple
 # ``python -I`` implies ``-P`` (3.11+): the script's directory is not on sys.path.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 import ark_time  # noqa: E402  (the one date-time grammar, RFC 3339, stdlib only)
 
 # Default freeze manifest, relative to the repository root.
-DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.4.0.json")
+DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.7.0.json")
 
 # Paths (relative, POSIX-style) excluded from the manifest's own file list.
 # The manifest cannot contain its own hash (chicken/egg); excluding it is correct,
@@ -300,10 +301,9 @@ def add_paths(
 
 
 if __name__ == "__main__":
-    import argparse
     import sys
 
-    ap = argparse.ArgumentParser(description="Freeze-manifest verify/regenerate (ARK-NG-002).")
+    ap = ark_cli.ArgumentParser(description="Freeze-manifest verify/regenerate (ARK-NG-002).")
     ap.add_argument("--manifest", default=os.path.join(_repo_root(), DEFAULT_MANIFEST))
     ap.add_argument(
         "--regenerate",

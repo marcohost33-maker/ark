@@ -98,9 +98,22 @@
       "result": "NOT_EVALUATED"
     },
     {
+      "absent": [],
+      "digest": "jcs-sha256:9c802c1f5961fb2dc999b50ac91dc0534e57dd98bd1ea6e8d5013e6fa63cfcfa",
       "gate": "provenance",
+      "mismatched": [],
       "neg_ids": [],
-      "result": "NOT_EVALUATED"
+      "not_covered": [],
+      "reason": null,
+      "result": "PASS",
+      "unchecked": [],
+      "verified": [
+        "kernel.env.json",
+        "kernel.events.json",
+        "kernel.model.json",
+        "kernel.plan.json",
+        "kernel.schema.json"
+      ]
     }
   ],
   "hard_fail": [],

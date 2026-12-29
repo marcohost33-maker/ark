@@ -183,11 +183,12 @@ def test_consumer_can_verify_unpack_run_and_rebuild(tmp_path, bundle):
     # ... its validator gives the documented verdict for the shipped example ...
     report_path = tmp_path / "gate_report.json"
     run = unpacked(
-        "TOOLS/validate_run.py", "--run", str(release / "examples" / "minimal_run"), "--out", str(report_path)
+        "TOOLS/validate_run.py", "--run", str(release / "examples" / "minimal_run"), "--require-provenance",
+        "--out", str(report_path)
     )
     assert run.returncode == 0, run.stderr
     expected = json.loads((release / "examples/minimal_run/expected/gate_report.json").read_text(encoding="utf-8"))
-    assert json.loads(report_path.read_text(encoding="utf-8"))["status"] == expected["status"]
+    assert {**json.loads(report_path.read_text(encoding="utf-8")), "created_utc": expected["created_utc"]} == expected
     # ... and it rebuilds the bundle it came from, byte for byte.
     rebuild = unpacked("TOOLS/release_bundle.py", "--out", str(tmp_path / "rebuilt"), "--sha256", digest, isolated=True)
     assert rebuild.returncode == 0, rebuild.stderr

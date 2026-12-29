@@ -17,18 +17,24 @@ policy is ``{}`` and classification is identical to the pre-hardening tool.
 """
 import json
 import os
+import sys
 from datetime import datetime, timezone
+from fractions import Fraction
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
 # Official SemVer 2.0.0 regex, ASCII-only and anchored with \Z: one grammar for the
 # kernel check here and the release gate (TOOLS/ark_semver.py, ARK-EQ-01/02).
+import ark_cli  # the one command-line parser: no option twice
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
 import ark_time  # the one date-time grammar (RFC 3339)
+import calibration
 import contradiction_rules
 import event_hysteresis
 import kernel_hash
+from ark_number import exact
 from ark_semver import SEMVER_RE
+from provenance_validate import validate_prov_min
 from severity_mapping import classify_neg_id, is_non_downgradable
 
 ROOT_ALLOWED_METHODS = {"bisect", "brentq", "brenth", "ridder", "toms748"}
@@ -67,7 +73,7 @@ GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "k
          "plan.baseline", "baseline.registry", "report.schema", "registry.contracts", "events", "metrics",
          "contradictions", "provenance")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
-FOREIGN_GATES = ("registry.contracts", "metrics", "contradictions", "provenance")
+FOREIGN_GATES = ("registry.contracts",)
 
 # BASELINE_POLICY_v1, "Required fields".
 BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
@@ -76,6 +82,17 @@ BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
 EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_support": "min_support",
                     "min_duration": "min_duration", "merge_gap": "merge_gap", "model_tol": "model_tol"}
 
+# CONTRADICTION_RULES_DSL_v1, "Rule file": levels of objects and lists. Far below what any interpreter can recurse into.
+MAX_RULES_DEPTH = 40
+# CALIBRATION_v1, "Recomputed in the run gate". The names a run claims decide how much is computed.
+CLAIM_TOLERANCE = Fraction(1, 10 ** 6)
+MAX_CLAIMED_BINNINGS = 16
+# PROVENANCE_MINIMAL_v1, "Provenance of a run": where the graph lies.
+PROVENANCE_FILE = ("provenance", "prov.json")
+# A graph names a few kernels. Without a limit a sparse file of the producer takes the memory of the caller.
+MAX_PROVENANCE_BYTES = 64 * 1024 * 1024
+_BY_SEVERITY = ("WARNING", "SOFT_FAIL", "HARD_FAIL")
+
 
 class PolicyError(ValueError):
     """Raised when a policy document is structurally invalid (fail-closed)."""
@@ -83,6 +100,10 @@ class PolicyError(ValueError):
 
 class RegistryError(ValueError):
     """Raised when the caller's baseline registry cannot be used. Never a skipped check."""
+
+
+class RulesError(ValueError):
+    """Raised when the caller's contradiction rules cannot be used. Never a skipped check."""
 
 
 def utc_now():
@@ -171,10 +192,30 @@ def validate_policy_shape(policy):
     return policy
 
 
-def load_policy(path):
-    """Load + validate a policy file. Fail-closed on missing/malformed input."""
+def _read_caller_file(path, run_dir):
+    """``read_json`` for a file of the caller; with ``run_dir``, ``OSError`` if the file belongs to that run.
+
+    The path is judged, but the content comes from an open file. That both are the same file is checked on the open
+    files: a spelling that this module reads differently from the system is refused, not trusted.
+    """
+    if run_dir is None:
+        return read_json(path)
+    real, inside = _report_path(run_dir, path)
+    if inside:
+        raise OSError("the file lies in the run directory")
+    with open(path, encoding="utf-8") as f:
+        # A pipe has no path of its own to compare, nor has a deleted file (a shell's here-document).
+        if os.path.isfile(f.fileno()) and os.fstat(f.fileno()).st_nlink:
+            with open(real, "rb") as judged:
+                if not os.path.sameopenfile(f.fileno(), judged.fileno()):
+                    raise OSError(f"the path leads to another file than {real}")
+        return ark_json.loads(f.read())
+
+
+def load_policy(path, run_dir=None):
+    """Load + validate a policy file. Fail-closed on missing/malformed input, with ``run_dir`` also on a file of the run."""
     try:
-        doc = read_json(path)
+        doc = _read_caller_file(path, run_dir)
     except FileNotFoundError:
         raise PolicyError(f"policy file not found: {path}")
     except (OSError, ValueError, RecursionError) as exc:
@@ -313,10 +354,10 @@ def validate_baseline_registry(registry):
     return registry
 
 
-def load_baseline_registry(path):
-    """Load + validate a baseline registry file. Raises ``RegistryError``."""
+def load_baseline_registry(path, run_dir=None):
+    """Load + validate a baseline registry file. Raises ``RegistryError``, with ``run_dir`` also for a file of the run."""
     try:
-        doc = read_json(path)
+        doc = _read_caller_file(path, run_dir)
     except (OSError, ValueError, RecursionError) as exc:
         raise RegistryError(f"baseline registry unreadable ({path}): {type(exc).__name__}: {exc}")
     return validate_baseline_registry(doc)
@@ -354,6 +395,195 @@ def check_events(stated, series):
     }
 
 
+def _nests_deeper(value, limit):
+    level = [value]
+    for _ in range(limit):
+        level = [member for holder in level if isinstance(holder, (dict, list))
+                 for member in (holder.values() if isinstance(holder, dict) else holder)]
+    return any(isinstance(member, (dict, list)) for member in level)
+
+
+def _metric_refs(rule):
+    refs = set()
+    contradiction_rules._collect_metric_refs(rule["when"], refs)
+    return sorted(refs)
+
+
+def validate_contradiction_rules(rules):
+    """Validate a parsed rule document (CONTRADICTION_RULES_DSL_v1, "Rule file"); raise ``RulesError``."""
+    try:
+        if _nests_deeper(rules, MAX_RULES_DEPTH):
+            raise ValueError(f"more than {MAX_RULES_DEPTH} levels of objects and lists")
+        kernel_hash.digest(rules)  # the report states it; also refuses what is no finite number
+        validate_json_against_schema(
+            rules, os.path.join(os.path.dirname(__file__), "..", "SCHEMAS", "contradiction_rules.schema.json"))
+    except ValidationError as exc:
+        raise RulesError(f"contradiction rules: {exc.json_path}: {exc.message}")
+    except (ValueError, RecursionError) as exc:
+        raise RulesError(f"contradiction rules: {exc}")
+    seen = set()
+    for rule in rules["rules"]:
+        if rule["rule_id"] in seen:
+            raise RulesError(f"contradiction rules: rule_id {rule['rule_id']} is used twice")
+        seen.add(rule["rule_id"])
+        if not any(ref.startswith("METRIC.") for ref in _metric_refs(rule)):
+            raise RulesError(f"contradiction rules: {rule['rule_id']} refers to no metric of the run")
+    return rules
+
+
+def load_contradiction_rules(path, run_dir=None):
+    """Load + validate a rule file. Raises ``RulesError``, with ``run_dir`` also for a file that belongs to the run."""
+    try:
+        doc = _read_caller_file(path, run_dir)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise RulesError(f"contradiction rules unreadable ({path}): {type(exc).__name__}: {exc}")
+    return validate_contradiction_rules(doc)
+
+
+def _metric_snapshot(kernel):
+    payload = kernel.get("payload") if isinstance(kernel, dict) else None
+    found = payload.get("metric_snapshot") if isinstance(payload, dict) else None
+    return found if isinstance(found, dict) else None
+
+
+def _recomputed(predictions, claims, rule_names, claims_stored=False):
+    """``(neg_ids, members, values)`` of the metrics that follow from the pairs of the run (CALIBRATION_v1).
+
+    ``claims`` is the metric snapshot of the run or ``None``; ``claims_stored``: there is a ``kernel.metrics.json``, so
+    ``None`` means that its claims could not be read. ``values`` maps every recomputed name to a number for the
+    rules, and is empty if the pairs cannot be used: a claim never takes the place of a value that could not be computed.
+    """
+    unread = "kernel.metrics.json has no payload.metric_snapshot object, no claim was compared"
+    unread = unread if claims_stored and claims is None else None
+    claims = claims or {}
+    names = [name for name in claims if calibration.is_recomputable(name)]
+    members = {"reason": unread, "recomputed": [], "mismatched": [],
+               "not_verified": sorted(claims.keys() - set(names))}
+    payload = predictions.get("payload") if isinstance(predictions, dict) else None
+    try:
+        if not isinstance(payload, dict):
+            raise ValueError("the run has no usable kernel.predictions.json")
+        if len({calibration.binning(name) for name in names} - {None}) > MAX_CLAIMED_BINNINGS:
+            raise ValueError(f"the run claims ECE and MCE for more than {MAX_CLAIMED_BINNINGS} different bins")
+        found = calibration.recompute(payload.get("p"), payload.get("y"), [*names, *rule_names])
+    except ValueError as exc:
+        return ["NEG.RECOMPUTE.NOT_EVALUABLE"], {**members, "reason": str(exc), "not_verified": sorted(claims)}, {}
+    values = {name: int(value) if name == "METRIC.pairs" else float(value) for name, value in found.items()}
+    for name in sorted(found):
+        claim = claims.get(name)
+        number = contradiction_rules._is_numeric_literal(claim)
+        if name in claims and not (number and abs(exact(claim, name) - found[name]) <= CLAIM_TOLERANCE):
+            members["mismatched"].append(name)
+        members["recomputed"].append({"name": name, "value": values[name], "claimed": claim if number else None})
+    return ["NEG.RECOMPUTE.CLAIM_MISMATCH"] if members["mismatched"] else [], members, values
+
+
+def check_contradictions(rules, metrics, baseline, recomputed=None):
+    """``(findings, used)`` of the caller's ``rules``.
+
+    ``metrics`` and ``baseline`` are metric snapshots, ``None`` if there is none a rule may use. ``used``: the values the
+    rules refer to, for ``report["metrics"]``. A finding of a rule that could not be evaluated carries the
+    severity of the rule too: a producer must not gain from leaving a metric out. ``recomputed``: values that replace the
+    claims of every recomputable name, ``None`` if the caller did not ask for them.
+    """
+    absent = {}
+    if metrics is None:
+        absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the run has no kernel.metrics.json with a payload.metric_snapshot"
+    if baseline is None:
+        absent["NEG.CONTRADICTION.MISSING_BASELINE"] = "; the gates plan.baseline and baseline.registry are not both PASS"
+    findings, used = [], {}
+    for rule in rules["rules"]:
+        # Only what this rule names: the producer decides how many metrics there are.
+        own, base = {}, {}
+        for ref in _metric_refs(rule):
+            name = ref.removeprefix("baseline.")
+            values, source, origin = (own, metrics, "claimed") if name == ref else (base, baseline, "registered")
+            if name == ref and recomputed is not None and calibration.is_recomputable(name):
+                source, origin = recomputed, "recomputed"
+            if source is not None and name in source:
+                values[name] = source[name]
+                if contradiction_rules._is_numeric_literal(source[name]):
+                    used[ref] = {"name": ref, "value": source[name], "origin": origin}
+        hits, issues = contradiction_rules.evaluate_rules([rule], own, base)
+        found = [(hit.neg_id, hit.summary) for hit in hits]
+        why = {f"Unknown metric: {ref}": "; the gate metrics could not recompute it from kernel.predictions.json"
+               for ref in _metric_refs(rule) if recomputed is not None and calibration.is_recomputable(ref)}
+        # A failed evaluation only repeats the unusable value, with the text the producer put there.
+        found += [(issue.code, issue.message + why.get(issue.message, absent.get(issue.code, ""))) for issue in issues
+                  if len(issues) == 1 or issue.code != "NEG.CONTRADICTION.EVAL_ERROR"]
+        findings += [{"rule_id": rule["rule_id"], "neg_id": neg_id, "severity": rule["severity"], "detail": detail}
+                     for neg_id, detail in found]
+    return findings, [used[ref] for ref in sorted(used)]
+
+
+def _read_provenance(run_dir):
+    """The graph of the run. ``ValueError`` with a reason that holds neither a path nor text of the producer."""
+    path = run_dir
+    try:
+        for name in PROVENANCE_FILE:  # the stored spelling, as for kernels: the verdict must not depend on the file system
+            if name not in os.listdir(path or os.curdir):
+                raise ValueError(f"{'/'.join(PROVENANCE_FILE)} is not stored under exactly this name")
+            path = os.path.join(path, name)
+        kernel_hash.require_regular_file(path)
+        size = os.path.getsize(path)
+    except OSError:
+        raise ValueError("not a readable, non-empty regular file") from None
+    if size > MAX_PROVENANCE_BYTES:
+        raise ValueError(f"larger than {MAX_PROVENANCE_BYTES} bytes")
+    try:
+        doc = read_json(path)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise ValueError(f"not readable as I-JSON: {type(exc).__name__}") from None
+    try:
+        validate_json_against_schema(
+            doc, os.path.join(os.path.dirname(__file__), "..", "SCHEMAS", "prov_min.schema.json"))
+    except ValidationError as exc:
+        raise ValueError(f"not a prov_min document: {exc.validator} at {exc.json_path}") from None
+    return doc
+
+
+def _names_a_kernel_file(ref):
+    """``kernels/<name>`` in the exact spelling, with a name that the gate would read as a kernel."""
+    folder, _, name = (ref or "").partition("/")
+    return folder == "kernels" and "/" not in name and _is_kernel_name(name)
+
+
+def check_provenance(run_dir, hashes):
+    """``(neg_ids, members)`` of the graph in ``provenance/prov.json`` (PROVENANCE_MINIMAL_v1, "Provenance of a run").
+
+    ``hashes`` maps every kernel file name to its recomputed content hash, or to ``None`` if it has none.
+    """
+    members = {"digest": None, "reason": None, "verified": [], "mismatched": [], "not_covered": [], "absent": [],
+               "unchecked": []}
+    try:
+        doc = _read_provenance(run_dir)
+    except ValueError as exc:
+        return ["NEG.PROV.UNREADABLE"], {**members, "reason": str(exc)}
+    kernels = {f"kernels/{name}": name for name in hashes}
+    covered, wrong, absent = set(), set(), set()
+    for entity in doc["entities"]:
+        ref, stated = entity.get("location_ref"), entity.get("hash")
+        name = kernels.get(ref)
+        if name is not None and kernel_hash.claims_scheme(stated):
+            (covered if stated == hashes[name] else wrong).add(name)
+        elif name is None and _names_a_kernel_file(ref):
+            absent.add(ref.partition("/")[2])
+        elif stated is not None:
+            members["unchecked"].append(entity["id"])
+    neg = validate_prov_min(doc)
+    if wrong:
+        neg.append("NEG.PROV.KERNEL_HASH_MISMATCH")
+    missing = hashes.keys() - covered - wrong
+    if missing:
+        neg.append("NEG.PROV.KERNEL_NOT_COVERED")
+    if absent:
+        neg.append("NEG.PROV.KERNEL_ABSENT")
+    for member, names in (("verified", covered - wrong), ("mismatched", wrong), ("not_covered", missing),
+                          ("absent", absent)):
+        members[member] = [kernel_hash.printable(name) for name in sorted(names)]
+    return neg, {**members, "digest": kernel_hash.digest(doc)}
+
+
 REQUIRED_KERNEL_FILES = (
     "kernel.model.json", "kernel.plan.json", "kernel.events.json", "kernel.schema.json", "kernel.env.json",
 )
@@ -362,9 +592,10 @@ REQUIRED_KERNEL_FILES = (
 _is_kernel_name = kernel_hash.is_kernel_name
 
 # Spec-defined kernel names beyond the required five (BASELINE_POLICY_v1:
-# ``kernel.baseline.json``). Their exact spelling is enforced like the required
+# ``kernel.baseline.json``; CONTRADICTION_RULES_DSL_v1: ``kernel.metrics.json``).
+# Their exact spelling is enforced like the required
 # ones, so ``kernel.BASELINE.json`` cannot pass as a merely "other" kernel.
-OPTIONAL_KERNEL_FILES = ("kernel.baseline.json",)
+OPTIONAL_KERNEL_FILES = ("kernel.baseline.json", "kernel.metrics.json", "kernel.predictions.json")
 CANONICAL_KERNEL_FILES = REQUIRED_KERNEL_FILES + OPTIONAL_KERNEL_FILES
 _CANONICAL_FOLDED = {f.casefold() for f in CANONICAL_KERNEL_FILES}
 
@@ -526,7 +757,8 @@ def _run_id(run_dir, _path=os.path):
     return kernel_hash.printable(_path.basename(_path.normpath(raw)))
 
 
-def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None):
+def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None,
+                 contradiction_rules=None, require_provenance=False, recompute_metrics=False):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -537,14 +769,22 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
 
     ``baseline_registry`` is the caller's parsed list of the baselines that count
     (``SCHEMAS/baseline_registry.schema.json``). ``RegistryError`` if it is malformed.
+
+    ``contradiction_rules`` is the caller's parsed rule document (``SCHEMAS/contradiction_rules.schema.json``).
+    ``RulesError`` if it is malformed.
+
+    ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that names exactly its kernels into a REJECT.
+
+    ``recompute_metrics`` computes the metrics of CALIBRATION_v1 from ``kernel.predictions.json``: rules judge these values,
+    and a run without usable pairs, or that claims other values, is a REJECT.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
     if baseline_registry is not None:
         validate_baseline_registry(baseline_registry)
+    if contradiction_rules is not None:
+        validate_contradiction_rules(contradiction_rules)
     policy, policy_source = _resolve_policy(run_dir, policy)
-    known_issue_ids = policy.get("known_issues", [])
-    waived_issue_ids = policy.get("waivers", [])
     hard_fail = []
     soft_fail = []
     warnings = []
@@ -562,8 +802,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "gate_results": gate_results,
     }
 
-    def route(neg_id):
-        cls = classify_neg_id(neg_id, policy, known_issue_ids, waived_issue_ids)
+    def route(neg_id, levers=policy):
+        cls = classify_neg_id(neg_id, levers, levers.get("known_issues", []), levers.get("waivers", []))
         if cls == "HARD_FAIL":
             hard_fail.append(neg_id)
         elif cls == "SOFT_FAIL":
@@ -597,7 +837,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     hashes = {}
     root_negs = []
     root_pinned = False
-    plan = baseline = events = None
+    plan = baseline = events = metrics = predictions = None
     for fn in names:
         if _is_kernel_name(fn):
             path = os.path.join(kernels_dir, fn)
@@ -622,6 +862,10 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
                 baseline = obj
             if fn == "kernel.events.json":
                 events = obj
+            if fn == "kernel.metrics.json":
+                metrics = obj
+            if fn == "kernel.predictions.json":
+                predictions = obj
             if fn == "kernel.plan.json":
                 plan = obj
                 payload = obj.get("payload") if isinstance(obj, dict) else None
@@ -645,6 +889,44 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         event_negs, event_members = check_events(plan["payload"]["events"], events["payload"])
     for neg in set_negs + baseline_negs + registry_negs + event_negs:
         route(neg)
+
+    metrics_gate, recomputed = _not_run("metrics"), None
+    if recompute_metrics:
+        rule_names = [] if contradiction_rules is None else [
+            ref for rule in contradiction_rules["rules"] for ref in _metric_refs(rule)]
+        metric_negs, metric_members, recomputed = _recomputed(predictions, _metric_snapshot(metrics), rule_names,
+                                                              "kernel.metrics.json" in hashes)
+        for neg in metric_negs:
+            route(neg)
+        metrics_gate = _gate("metrics", FAIL if metric_negs else NOT_VERIFIED
+                             if metric_members["not_verified"] or metric_members["reason"] else PASS,
+                             metric_negs, **metric_members)
+
+    contradictions = _not_run("contradictions")
+    if contradiction_rules is not None:
+        # A baseline the caller did not register is a limit the producer chose.
+        registered = baseline_registry is not None and baseline_selected and not baseline_negs + registry_negs
+        findings, report["metrics"] = check_contradictions(
+            contradiction_rules, _metric_snapshot(metrics), _metric_snapshot(baseline) if registered else None,
+            recomputed)
+        severities = {}
+        for found in findings:
+            severities[found["neg_id"]] = max(
+                severities.get(found["neg_id"], "WARNING"), found["severity"], key=_BY_SEVERITY.index)
+        # The caller's rule states the severity, and only the caller's own policy can change it.
+        levers = policy if policy_source == "caller" else {}
+        for neg, severity in severities.items():
+            route(neg, {**levers, "severity_overrides": {neg: severity, **levers.get("severity_overrides", {})}})
+        contradictions = _gate("contradictions", FAIL if findings else PASS, severities, findings=findings,
+                               digest=_document_digest(contradiction_rules),
+                               rules=[rule["rule_id"] for rule in contradiction_rules["rules"]])
+
+    provenance = _not_run("provenance")
+    if require_provenance and hashes:  # without a kernel there is nothing to cover, and the kernel gates have said REJECT
+        provenance_negs, provenance_members = check_provenance(run_dir, hashes)
+        for neg in provenance_negs:
+            route(neg)
+        provenance = _gate("provenance", FAIL if provenance_negs else PASS, provenance_negs, **provenance_members)
 
     kernels = [shown(fn) for fn in names if _is_kernel_name(fn)]
     # Nothing looked at is not a PASS: without a kernel file these gates were not evaluated.
@@ -676,6 +958,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "events",
         FAIL if event_negs else NOT_EVALUATED if not plan_known or events_stated and not events_known
         else PASS if events_stated else NOT_APPLICABLE, event_negs, **event_members))
+    gate_results += [metrics_gate, contradictions, provenance]
     gate_results.extend(_not_run(name) for name in FOREIGN_GATES)
     gate_results.sort(key=lambda gate: GATES.index(gate["gate"]))
 
@@ -741,6 +1024,13 @@ def strict_exit_code(status):
 
 
 def _is_link(path):
+    """True for a link. ``OSError`` if the entry cannot be looked at: ``islink`` says False then, for a path that is
+    too long (PATH_MAX) as for a file, while the system follows the link on a shorter relative path.
+    """
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
     return os.path.islink(path) or os.path.isjunction(path)
 
 
@@ -762,38 +1052,60 @@ def _inside_run(run_dir, directory):
         directory = parent
 
 
-def _report_directory(run_dir, out):
-    """``(directory, inside)``: the real directory of ``out`` and whether it belongs to the run.
+def _final_path(path):
+    """``realpath`` for a comparison: without the prefix that Windows puts before the target of a junction."""
+    real = os.path.normcase(os.path.realpath(path))
+    if real.startswith("\\\\?\\unc\\"):
+        return "\\\\" + real[8:]
+    return real.removeprefix("\\\\?\\")
 
-    Walks the path like the operating system does, link by link. Raises ``OSError`` for a link that
-    is stored in the run: its producer would decide where the caller writes (CWE-59).
+
+def _report_path(run_dir, out):
+    """``(path, inside)``: where ``out`` leads, free of links, and whether that entry belongs to the run.
+
+    Walks the path like the operating system does, link by link. The last name is an entry like any other: a link of
+    the caller is followed. A link that is stored in the run is not: under the last name it is itself the entry (to
+    be replaced), on the way there it is an ``OSError``: its producer would decide where the caller writes (CWE-59).
+
+    ``link/..`` is the parent of the link's target on POSIX. Windows shortens the text before it follows
+    any link, so there it is the directory of the link, and a trailing dot of a name is dropped.
+    The result is compared with ``realpath``, on Windows the answer of the system for an open handle: a
+    path that the two read differently (such as a relative symbolic link behind a junction) is an ``OSError``.
     """
     def split(path):
         drive, root, tail = os.path.splitroot(path)
         return drive + root, tail.replace(os.altsep or os.sep, os.sep).split(os.sep)[::-1]
 
-    directory, pending = split(os.path.join(os.getcwd(), os.path.dirname(out)))
+    if os.path.basename(out) in ("", os.curdir, os.pardir):  # below, `x.json/` would be the file `x.json`
+        raise IsADirectoryError(f"names a directory: {out}")
+    path, pending = split(os.path.abspath(out) if os.name == "nt" else os.path.join(os.getcwd(), out))
     links = 0
     while pending:
         name = pending.pop()
         if name in ("", os.curdir):
             continue
         if name == os.pardir:
-            directory = os.path.dirname(directory)
+            path = os.path.dirname(path)
             continue
-        entry = os.path.join(directory, name)
+        entry = os.path.join(path, name)
         if not _is_link(entry):
-            directory = entry
+            path = entry
             continue
-        if _inside_run(run_dir, directory):
+        if _inside_run(run_dir, path):
+            if not pending:
+                path = entry
+                break
             raise OSError(f"the run directory redirects the report through a link: {entry}")
         links += 1
         if links > 40:
             raise OSError(f"too many links: {out}")
         anchor, names = split(os.readlink(entry))
-        directory = os.path.join(directory, anchor)
+        if anchor:  # joining "" would end the directory with a separator, and ".." would then stay in it
+            path = os.path.join(path, anchor)
         pending += names
-    return directory, _inside_run(run_dir, directory)
+    if _final_path(path) != _final_path(out):
+        raise OSError(f"cannot tell for certain where this path leads: {out}")
+    return path, _inside_run(run_dir, os.path.dirname(path))
 
 
 def _create_beside(path):
@@ -807,23 +1119,42 @@ def _create_beside(path):
     raise OSError(f"too many temporary files beside {path}")
 
 
+def _is_stdout(f):
+    """True if the open file is where standard output goes (``/dev/stdout``, or the file or pipe behind it).
+
+    Not decided by the path: macOS gives ``/dev/fd/1`` an identity of its own.
+    """
+    try:
+        there, stdout = os.fstat(f.fileno()), os.fstat(sys.stdout.fileno())
+    except (OSError, ValueError, AttributeError):  # no real stream, or none at all
+        return False
+    return there.st_ino != 0 and os.path.samestat(there, stdout)  # 0: Windows, not a file on a disk
+
+
 def _write_report(report, run_dir, out):
-    """Write the report; raises on failure.
+    """Write the report; raises on failure. ``True`` if it went to standard output, which then holds nothing else.
 
     The producer of the run chose what lies in the run directory. There the report replaces the
     directory entry in one step, so a link, hard link or named pipe planted under its name is neither
-    followed nor opened. Any other path is the caller's choice (``/dev/stdout``, a mounted file) and
-    is written as it is.
+    followed nor opened, also if a link of the caller leads there. Any other path is the caller's choice
+    (``/dev/stdout``, a mounted file) and is written as it is.
     """
-    directory, inside = _report_directory(run_dir, out)
+    target, inside = _report_path(run_dir, out)
     if not inside:
         if os.path.dirname(out):  # "--out report.json" has no directory part
             os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "w", encoding="utf-8") as f:
+        # Opened once (the reader of a pipe takes a close for the end) and cut only if it is not standard output,
+        # where `>>` has something to keep.
+        with open(out, "w", encoding="utf-8", opener=lambda name, flags: os.open(name, flags & ~os.O_TRUNC, 0o666)) as f:
+            if _is_stdout(f):
+                if not kernel_hash.emit(json.dumps(report, indent=2, sort_keys=True)):
+                    raise OSError("standard output takes no report")
+                return True
+            if os.path.isfile(f.fileno()):
+                f.truncate()
             json.dump(report, f, indent=2, sort_keys=True)
-        return
-    os.makedirs(directory, exist_ok=True)
-    target = os.path.join(directory, os.path.basename(out))
+        return False
+    os.makedirs(os.path.dirname(target), exist_ok=True)
     fresh, f = _create_beside(target)
     try:
         with f:
@@ -832,6 +1163,7 @@ def _write_report(report, run_dir, out):
     except BaseException:
         os.remove(fresh)
         raise
+    return False
 
 
 def _discard_stale_report(run_dir, out):
@@ -840,9 +1172,8 @@ def _discard_stale_report(run_dir, out):
     Only a regular file can be one; a device or a link outside the run is not ours to delete.
     """
     try:
-        directory, inside = _report_directory(run_dir, out)
-        target = os.path.join(directory, os.path.basename(out))
-        if inside or os.path.isfile(target) and not _is_link(target):
+        target, inside = _report_path(run_dir, out)
+        if inside or os.path.isfile(target) and not _is_link(out):
             os.remove(target)
     except OSError:
         pass
@@ -851,9 +1182,12 @@ def _discard_stale_report(run_dir, out):
 def main(argv=None):
     """CLI entry point. Returns the process exit code.
 
+    With ``--contradiction-rules``, no file of the caller may belong to the run: neither the rules nor the
+    policy or registry, which could soften a rule or choose its limit.
+
     0: a report was written (whatever its status). 1: the policy could not be
     established -- a REJECT report with ``NEG.POLICY.UNREADABLE`` was written --
-    the report itself could not be written, or the validator failed internally
+    the caller's registry or rules are unusable, the report itself could not be written, or the validator failed internally
     (e.g. a missing schema file; no report is written). 2: argparse usage error.
     When no report is written, a stale report at the output path is removed
     where possible; if it cannot be removed either (read-only or locked file on
@@ -864,13 +1198,12 @@ def main(argv=None):
     not written, internal failure; same code as an argparse usage error),
     3 REVIEW.
     """
-    import argparse
     import traceback
 
     def complain(text):
         kernel_hash.emit(text, "stderr")  # a message that cannot be delivered does not change the exit code
 
-    ap = argparse.ArgumentParser(description="ARK run-gate validator (deterministic).")
+    ap = ark_cli.ArgumentParser(description="ARK run-gate validator (deterministic).")
     ap.add_argument("--run", required=True)
     ap.add_argument("--out", default=None)
     ap.add_argument(
@@ -905,6 +1238,26 @@ def main(argv=None):
         help="Check the selected baseline against this list of registered baselines (id, version, content hash), "
         "taken from outside the run.",
     )
+    ap.add_argument(
+        "--contradiction-rules",
+        metavar="FILE",
+        default=None,
+        help="Evaluate these rules on the metrics the run claims in kernel.metrics.json "
+        "(SPECS/CONTRADICTION_RULES_DSL_v1.md). A file of the run is refused, here and for --policy and "
+        "--baseline-registry.",
+    )
+    ap.add_argument(
+        "--require-provenance",
+        action="store_true",
+        help="REJECT unless provenance/prov.json of the run is usable and names exactly the kernels of the run with their recomputed "
+        "content hash (SPECS/PROVENANCE_MINIMAL_v1.md).",
+    )
+    ap.add_argument(
+        "--recompute-metrics",
+        action="store_true",
+        help="Compute ECE, MCE, Brier score and the number of pairs from kernel.predictions.json of the run. Rules judge "
+        "these values; REJECT without usable pairs or if the run claims others (SPECS/CALIBRATION_v1.md).",
+    )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -914,16 +1267,21 @@ def main(argv=None):
     rc = 0
     try:
         try:
-            registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry)
-            loaded_policy = load_policy(args.policy) if args.policy is not None else None
+            apart = None if args.contradiction_rules is None else args.run
+            registry = None if args.baseline_registry is None else load_baseline_registry(args.baseline_registry, apart)
+            rules = None if args.contradiction_rules is None else load_contradiction_rules(
+                args.contradiction_rules, args.run)
+            loaded_policy = load_policy(args.policy, apart) if args.policy is not None else None
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
-                                  expect_kernel_set=args.expect_kernel_set, baseline_registry=registry)
+                                  expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,
+                                  contradiction_rules=rules, require_provenance=args.require_provenance,
+                                  recompute_metrics=args.recompute_metrics)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")
             rc = tool_error
-    except RegistryError as exc:  # the caller's file, not the run: no verdict, and no older one either
+    except (RegistryError, RulesError) as exc:  # the caller's file, not the run: no verdict, and no older one either
         complain(f"validate_run: no report written: {exc}")
         _discard_stale_report(args.run, out)
         return tool_error
@@ -934,17 +1292,18 @@ def main(argv=None):
         _discard_stale_report(args.run, out)
         return tool_error
     try:
-        _write_report(report, args.run, out)
+        on_stdout = _write_report(report, args.run, out)
     except Exception as exc:  # noqa: BLE001 - OSError, or a partial dump
         complain(f"validate_run: cannot write report {out}: {exc}")
         _discard_stale_report(args.run, out)
         return tool_error
-    if not kernel_hash.emit(out):
+    if not on_stdout and not kernel_hash.emit(out):
         complain("validate_run: cannot write to stdout")
         return tool_error
-    unverified = [fn for gate in report["gate_results"] for fn in gate.get("not_verified", ())]
-    if unverified:
-        complain(f"validate_run: content_hash not verified: {', '.join(map(ascii, unverified))}")
+    for gate in report["gate_results"]:
+        if gate.get("not_verified"):
+            what = "metrics not recomputed" if gate["gate"] == "metrics" else "content_hash not verified"
+            complain(f"validate_run: {what}: {', '.join(map(ascii, gate['not_verified']))}")
     if args.strict_exit and rc == 0:
         return strict_exit_code(report["status"])
     return rc

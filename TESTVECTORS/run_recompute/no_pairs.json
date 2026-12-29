@@ -1,0 +1,38 @@
+{
+  "name": "run_recompute_no_pairs",
+  "inputs": {
+    "kernel_predictions": null,
+    "metric_snapshot": {
+      "METRIC.ece_uniform_2": 0.01
+    },
+    "contradiction_rules": {
+      "type": "ark.contradiction_rules.v1",
+      "rules": [
+        {
+          "rule_id": "CAL_1",
+          "when": {
+            "gt": [
+              "METRIC.ece_uniform_2",
+              0.05
+            ]
+          },
+          "neg_id": "NEG.CALIB.ECE_LIMIT",
+          "severity": "SOFT_FAIL",
+          "summary": "limit"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "REJECT",
+    "neg_ids": [
+      "NEG.CONTRADICTION.UNKNOWN_METRIC",
+      "NEG.RECOMPUTE.NOT_EVALUABLE"
+    ]
+  },
+  "tags": [
+    "calibration",
+    "run",
+    "negative"
+  ]
+}

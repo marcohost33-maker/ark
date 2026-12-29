@@ -33,7 +33,6 @@ accepts exactly that shape: ``name==version`` plus one or more
 """
 from __future__ import annotations
 
-import argparse
 import re
 import subprocess
 import sys
@@ -46,6 +45,7 @@ from typing import Dict, FrozenSet, List, Optional
 # ``python -I`` implies ``-P`` (3.11+): the script's directory is not on sys.path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import ark_cli  # noqa: E402  (the one command-line parser, stdlib only)
 import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,7 +214,7 @@ def build(out_dir: Path, requirements: Path = RUNTIME_REQUIREMENTS) -> List[str]
 
 
 def main(argv: List[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap = ark_cli.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--out", required=True, type=Path, help="output directory (e.g. dist)")
     ap.add_argument("--requirements", type=Path, default=RUNTIME_REQUIREMENTS,
                     help="marker-free hash lock of the runtime closure (default: requirements-runtime.txt)")

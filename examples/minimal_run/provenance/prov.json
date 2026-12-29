@@ -1,14 +1,32 @@
 {
   "entities": [
+    {"id": "entity:kernel.env", "kind": "kernel", "hash": "jcs-sha256:6b07f4497fbec8b3615042c8826763f63f85c57b13b5552ba035ef8305c7958c", "location_ref": "kernels/kernel.env.json"},
+    {"id": "entity:kernel.events", "kind": "kernel", "hash": "jcs-sha256:efdb6ff1cfe52c3cbdaef50417e525622e92ba38f6647177ee85bc6e942afa6d", "location_ref": "kernels/kernel.events.json"},
+    {"id": "entity:kernel.model", "kind": "kernel", "hash": "jcs-sha256:bdfad9d399f4b0adddbc73934d87f885215f509acb98b212d20882fd275fbaa2", "location_ref": "kernels/kernel.model.json"},
+    {"id": "entity:kernel.plan", "kind": "kernel", "hash": "jcs-sha256:b8af3f7b05d4894c41fad67dcc159309fb3f08a2b7a2c4efb28e219670b61525", "location_ref": "kernels/kernel.plan.json"},
+    {"id": "entity:kernel.schema", "kind": "kernel", "hash": "jcs-sha256:a8e840d0c91403db0bbc86c81e00e88c9675de5eefca398fa8aae72f82856891", "location_ref": "kernels/kernel.schema.json"},
     {"id": "entity:gate_report", "kind": "gate_report", "hash": null, "location_ref": "reports/gate_report.json"}
   ],
   "activities": [
-    {"id": "activity:validate_run", "kind": "validation", "start_utc": null, "end_utc": null, "tool_version": "1.4.0"}
+    {"id": "activity:plan_run", "kind": "planning", "start_utc": null, "end_utc": null},
+    {"id": "activity:validate_run", "kind": "validation", "start_utc": null, "end_utc": null, "tool_version": "1.7.0"}
   ],
   "agents": [
-    {"id": "agent:ark", "kind": "tool", "name": "ARK-Core", "version": "1.4.0"}
+    {"id": "agent:producer", "kind": "person", "name": "producer of the run"},
+    {"id": "agent:ark", "kind": "tool", "name": "ARK-Core", "version": "1.7.0"}
   ],
   "edges": [
+    {"type": "wasGeneratedBy", "src": "entity:kernel.env", "dst": "activity:plan_run"},
+    {"type": "wasGeneratedBy", "src": "entity:kernel.events", "dst": "activity:plan_run"},
+    {"type": "wasGeneratedBy", "src": "entity:kernel.model", "dst": "activity:plan_run"},
+    {"type": "wasGeneratedBy", "src": "entity:kernel.plan", "dst": "activity:plan_run"},
+    {"type": "wasGeneratedBy", "src": "entity:kernel.schema", "dst": "activity:plan_run"},
+    {"type": "wasAssociatedWith", "src": "activity:plan_run", "dst": "agent:producer"},
+    {"type": "used", "src": "activity:validate_run", "dst": "entity:kernel.env"},
+    {"type": "used", "src": "activity:validate_run", "dst": "entity:kernel.events"},
+    {"type": "used", "src": "activity:validate_run", "dst": "entity:kernel.model"},
+    {"type": "used", "src": "activity:validate_run", "dst": "entity:kernel.plan"},
+    {"type": "used", "src": "activity:validate_run", "dst": "entity:kernel.schema"},
     {"type": "wasGeneratedBy", "src": "entity:gate_report", "dst": "activity:validate_run"},
     {"type": "wasAssociatedWith", "src": "activity:validate_run", "dst": "agent:ark"}
   ]

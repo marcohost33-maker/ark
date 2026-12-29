@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Minimal, deterministic end-to-end ARK pipeline (issue #17).
 
-Flow:  validate_run  ->  provenance validation  ->  report/evidence profile.
+Flow:  validate_run (kernels, then provenance of the run)  ->  report/evidence profile.
 
 Run:
     py examples/run_pipeline.py --run examples/minimal_run
 
-The profile carries one status for all stages: the worst of the gate's and the provenance findings'.
+The profile carries the status of the gate, which judges kernels and provenance together.
 Exit code as ``validate_run --strict-exit``: 0 ACCEPT / ACCEPT_WITH_NOTES, 1 REJECT, 3 REVIEW, 2 when a
 stage could not run (then no older artifact is left behind) or the result line could not be written.
 
@@ -17,7 +17,6 @@ field, so re-running yields byte-identical artifacts modulo the timestamp.
 """
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 from datetime import datetime, timezone
@@ -25,14 +24,12 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "TOOLS"))
 
+import ark_cli  # noqa: E402
 import ark_json  # noqa: E402
 import validate_run as vr  # noqa: E402
 from jsonschema import Draft202012Validator, ValidationError  # noqa: E402
-from provenance_validate import validate_prov_min  # noqa: E402
-from severity_mapping import classify_neg_id  # noqa: E402
 
 SCHEMAS = os.path.join(ROOT, "SCHEMAS")
-STATUSES = ("ACCEPT", "ACCEPT_WITH_NOTES", "REVIEW", "REJECT")  # from best to worst
 
 
 def _read_json(path: str) -> dict:
@@ -44,48 +41,42 @@ def _validator(schema_name: str) -> Draft202012Validator:
     return Draft202012Validator(schema, format_checker=vr.strict_format_checker())
 
 
-def _status(neg_ids: list, policy: dict) -> str:
-    """Status of findings of another tool under the policy of the run gate (severity_mapping)."""
-    levels = {classify_neg_id(neg, policy, policy.get("known_issues", []), policy.get("waivers", [])) for neg in neg_ids}
-    return "REJECT" if "HARD_FAIL" in levels else "REVIEW" if "SOFT_FAIL" in levels else STATUSES[bool(levels)]
-
-
 def _summary(clean: str, neg_ids: list) -> str:
     return f"{len(neg_ids)} finding(s), see neg_ids" if neg_ids else clean
 
 
-def run_pipeline(run_dir: str) -> dict:
-    """Execute the three stages; return {gate_report, prov_neg_ids, evidence_profile}."""
-    # Stage 1 — gate validation (also self-validates the report schema).
-    policy, _source = vr._resolve_policy(run_dir, None)
-    gate_report = vr.validate_run(run_dir)
-    gate_neg_ids = [neg for key in ("hard_fail", "soft_fail", "warnings", "known_issues") for neg in gate_report[key]]
+def run_pipeline(run_dir: str, gate_report_ref: str = "reports/gate_report.json") -> dict:
+    """Execute the stages; return {gate_report, prov_neg_ids, evidence_profile}.
 
-    # Stage 2 — provenance: schema shape + semantic minimal-graph check.
-    prov_path = os.path.join(run_dir, "provenance", "prov.json")
-    if os.path.exists(prov_path) and not os.path.isfile(prov_path):  # a named pipe would block for ever
-        raise OSError(f"not a regular file: {prov_path}")
-    prov_doc = _read_json(prov_path)
-    _validator("prov_min.schema.json").validate(prov_doc)  # raises on bad shape
-    prov_neg_ids = validate_prov_min(prov_doc)
+    ``gate_report_ref`` names the place where the caller stores the gate report.
+    """
+    # Stages 1 and 2 — the run gate. With ``require_provenance`` it also checks that the graph is usable and speaks about
+    # the kernels it judged: a graph that is complete in itself may state the hash of any other file.
+    gate_report = vr.validate_run(run_dir, require_provenance=True)
+    prov_gate = next(gate for gate in gate_report["gate_results"] if gate["gate"] == "provenance")
+    prov_neg_ids = prov_gate["neg_ids"]
+    gate_neg_ids = [neg for key in ("hard_fail", "soft_fail", "warnings", "known_issues") for neg in gate_report[key]
+                    if neg not in prov_neg_ids]
 
-    # Stage 3 — evidence profile (REPORTING_POLICY_v1). The gate says NOT_EVALUATED about provenance,
-    # so its status alone must not stand for both stages.
+    # Stage 3 — evidence profile (REPORTING_POLICY_v1).
     evidence_profile = {
         "run_id": gate_report["run_id"],
-        "status": max(gate_report["status"], _status(prov_neg_ids, policy), key=STATUSES.index),
+        "status": gate_report["status"],
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "items": [
             {
                 "gate_id": "ARK-KERNEL",
                 "summary": _summary("five kernel files present and payload-valid", gate_neg_ids),
-                "evidence_refs": ["reports/gate_report.json"],
+                "evidence_refs": [gate_report_ref],
                 "neg_ids": gate_neg_ids,
             },
             {
                 "gate_id": "ARK-PROV",
-                "summary": _summary("provenance minimal graph is complete", prov_neg_ids),
-                "evidence_refs": ["provenance/prov.json"],
+                "summary": _summary(
+                    "provenance graph is complete and covers every kernel" if prov_gate["result"] == vr.PASS
+                    else "not evaluated: the gate found no kernel file to cover", prov_neg_ids),
+                # Only a graph that was read is evidence; otherwise the gate report says why there is none.
+                "evidence_refs": ["provenance/prov.json" if prov_gate.get("digest") else gate_report_ref],
                 "neg_ids": prov_neg_ids,
             },
         ],
@@ -99,7 +90,7 @@ def run_pipeline(run_dir: str) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Minimal ARK pipeline example.")
+    ap = ark_cli.ArgumentParser(description="Minimal ARK pipeline example.")
     ap.add_argument("--run", default=os.path.join("examples", "minimal_run"))
     ap.add_argument("--out-dir", default=None, help="Defaults to <run>/reports")
     args = ap.parse_args()
@@ -107,11 +98,12 @@ def main() -> int:
     out_dir = args.out_dir or os.path.join(args.run, "reports")
     artifacts = [os.path.join(out_dir, name) for name in ("gate_report.json", "evidence_profile.json")]
     try:
-        result = run_pipeline(args.run)
+        # With --out-dir the report of this call does not lie in the run, but an older or a planted one may.
+        result = run_pipeline(args.run, f"{out_dir}/gate_report.json" if args.out_dir else "reports/gate_report.json")
         # The writer of the gate: a link planted in the run directory is not followed.
         vr._write_report(result["gate_report"], args.run, artifacts[0])
         vr._write_report(result["evidence_profile"], args.run, artifacts[1])
-    except (OSError, ValueError, RecursionError, ValidationError) as exc:  # PolicyError is a ValueError
+    except (OSError, ValueError, RecursionError, MemoryError, ValidationError) as exc:  # PolicyError is a ValueError
         for path in artifacts:
             vr._discard_stale_report(args.run, path)
         print(f"run_pipeline: no result: {type(exc).__name__}: {str(exc).split(chr(10))[0]}", file=sys.stderr)

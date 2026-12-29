@@ -1,0 +1,43 @@
+{
+  "name": "run_rules_run_policy_has_no_effect",
+  "inputs": {
+    "contradiction_rules": {
+      "type": "ark.contradiction_rules.v1",
+      "rules": [
+        {
+          "rule_id": "CAL_1",
+          "when": {
+            "gt": [
+              "METRIC.ece_quantile_10",
+              0.05
+            ]
+          },
+          "neg_id": "NEG.CALIB.ECE_LIMIT",
+          "severity": "SOFT_FAIL",
+          "summary": "ECE above 0.05"
+        }
+      ]
+    },
+    "kernel_metrics": {
+      "metric_snapshot": {
+        "METRIC.ece_quantile_10": 0.06
+      }
+    },
+    "run_policy": {
+      "waivers": [
+        "NEG.CALIB.ECE_LIMIT"
+      ]
+    }
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.CALIB.ECE_LIMIT"
+    ]
+  },
+  "tags": [
+    "contradiction",
+    "run",
+    "negative"
+  ]
+}
