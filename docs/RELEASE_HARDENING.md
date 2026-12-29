@@ -155,7 +155,7 @@ published before somebody has checked the attestation from outside the build.
 
 ```sh
 set -eu
-V=1.7.0   # the tagged version
+V=X.Y.Z   # the tagged version
 REPO=marcohost33-maker/ark; B=ARK-Core_v${V}_freeze.tar
 SHA=$(git rev-list -n 1 "v$V")
 RUN=$(gh run list --repo $REPO --workflow release.yml --branch "v$V" --commit "$SHA" --status success --limit 1 \
@@ -179,6 +179,9 @@ refused "rel/$B" $REPO ci.yml "refs/tags/v$V"                   # wrong workflow
 check "rel/$B" $REPO release.yml "refs/tags/v$V"                # still accepted: the refusals were no outage
 echo "ALL CHECKS PASSED"
 ```
+
+Run in full on 2026-12-29 for `v1.7.0` (commit `eb479b8`, release run 52629809350): all six files passed, each of the four probes was
+refused, and the last check passed again.
 
 Then, and only after `ALL CHECKS PASSED`, with the changelog section of the version as `NOTES.md`:
 

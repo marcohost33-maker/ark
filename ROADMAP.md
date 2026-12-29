@@ -4,12 +4,12 @@
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.7.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 7 JSON-Schemas, 16 Specs,
+- **v1.8.0 (Release-Kandidat, nicht getaggt; zuletzt getaggt v1.7.0, 2026-12-29):** 7 JSON-Schemas, 16 Specs,
   7 deterministische Python-Werkzeuge (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`) + Integritäts-/Release-Tools
   (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `ark_cli`, `kernel_hash`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.7.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.7.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.8.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.8.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
   aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1147 passed, 2 skipped** (Stand `ebdb976`, lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
@@ -190,8 +190,12 @@ Leitfrage: Worüber urteilt eine Regel des Empfängers? Bis 1.6.0 über die Zahl
 - [ ] Ob die Paare echt und vollständig sind, zeigt das Gate nicht (weggelassene oder doppelte Paare). Nächste Stufe: Kennungen je Fall und eine Fallliste des Empfängers. Braucht die Sicht eines echten Erzeugers.
 - [ ] Weitere Metriken (Trefferquote, Log-Loss): Log-Loss ist nicht exakt rechenbar und bei `p = 0` unendlich; erst Vertrag, dann Code.
 
+## Phase 13 — Befunde aus der Prüfung von #62 (1.8.0, 2026-12-29)
+- [x] **Beinahe-Namen:** Eine Regel auf `METRIC.ECE_uniform_10` oder `METRIC.ece` urteilte trotz `--recompute-metrics` über die Angabe des Erzeugers. Solche Namen sind jetzt reserviert, die Regeldatei wird abgelehnt (`SPECS/CALIBRATION_v1.md`, „Reserved names“).
+- [x] **NTFS-Strom am Laufordner:** `RUN:name` galt als Datei neben dem Lauf und damit als Datei des Empfängers. Entschieden wird jetzt an der Datei selbst, nicht an ihrem Ordner.
+
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf `ebdb976` und 1.5.0 auf dem Merge von Phase 10, 1.6.0 auf dem von Phase 11 und 1.7.0 auf dem von Phase 12. Ohne die früheren Tags geht alles als 1.7.0 hinaus; dafür spricht, dass 1.3.0 und 1.4.0 den in 1.5.0 behobenen Fehler von `--out` enthalten (CWE-59). **Eilt:** Im veröffentlichten `v1.2.0` überschreibt `validate_run` schon ohne `--out` eine fremde Datei, wenn der Erzeuger im Lauf `reports/gate_report.json` als Link anlegt (nachgestellt 2026-12-29). Bis zu einem neuen Release fremde Läufe nicht mit `v1.2.0` prüfen. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **`v1.7.0` ist getaggt** (2026-12-29, `eb479b8`), das Bundle attestiert und von aussen geprüft (`docs/RELEASE_HARDENING.md` §3b). 1.3.0 bis 1.6.0 wurden nicht einzeln getaggt und sind darin enthalten. Offen (Owner): das GitHub-Release zu `v1.7.0` mit genau den geprüften Dateien veröffentlichen; Stand 2026-12-29 ist dort `v1.2.0` das neueste. **Eilt:** `v1.2.0` überschreibt schon ohne `--out` eine fremde Datei, wenn der Erzeuger im Lauf `reports/gate_report.json` als Link anlegt (CWE-59, nachgestellt 2026-12-29, behoben ab 1.5.0). Fremde Läufe nicht mit `v1.2.0` prüfen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).

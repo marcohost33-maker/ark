@@ -200,9 +200,10 @@ def _read_caller_file(path, run_dir):
     """
     if run_dir is None:
         return read_json(path)
-    real, inside = _report_path(run_dir, path)
-    if inside:
-        raise OSError("the file lies in the run directory")
+    real, _ = _report_path(run_dir, path)
+    # From the file itself, not from its directory: on NTFS `RUN:name` is a stream of the run directory, with its identity.
+    if _inside_run(run_dir, real):
+        raise OSError("the file belongs to the run directory")
     with open(path, encoding="utf-8") as f:
         # A pipe has no path of its own to compare, nor has a deleted file (a shell's here-document).
         if os.path.isfile(f.fileno()) and os.fstat(f.fileno()).st_nlink:
@@ -429,6 +430,15 @@ def validate_contradiction_rules(rules):
         if not any(ref.startswith("METRIC.") for ref in _metric_refs(rule)):
             raise RulesError(f"contradiction rules: {rule['rule_id']} refers to no metric of the run")
     return rules
+
+
+def _refuse_reserved_names(rules):
+    """``RulesError`` for a rule that would judge what the run says about its calibration, beside the recomputed values."""
+    for rule in rules["rules"]:
+        for ref in _metric_refs(rule):
+            if calibration.is_reserved(ref):
+                raise RulesError(f"contradiction rules: {rule['rule_id']} refers to {ref!a}: reserved for calibration metrics, "
+                                 "but no name that is recomputed (SPECS/CALIBRATION_v1.md)")
 
 
 def load_contradiction_rules(path, run_dir=None):
@@ -771,7 +781,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     (``SCHEMAS/baseline_registry.schema.json``). ``RegistryError`` if it is malformed.
 
     ``contradiction_rules`` is the caller's parsed rule document (``SCHEMAS/contradiction_rules.schema.json``).
-    ``RulesError`` if it is malformed.
+    ``RulesError`` if it is malformed, or with ``recompute_metrics`` if a rule uses a reserved name (CALIBRATION_v1).
 
     ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that names exactly its kernels into a REJECT.
 
@@ -784,6 +794,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         validate_baseline_registry(baseline_registry)
     if contradiction_rules is not None:
         validate_contradiction_rules(contradiction_rules)
+        if recompute_metrics:
+            _refuse_reserved_names(contradiction_rules)
     policy, policy_source = _resolve_policy(run_dir, policy)
     hard_fail = []
     soft_fail = []

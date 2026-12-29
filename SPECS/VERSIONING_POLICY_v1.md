@@ -106,9 +106,8 @@ therefore needs a consumer migration plan and owner approval.
    bundle and are never regenerated. The first later change to a frozen file starts the next
    version (steps 1-2) before or in the same pull request; step 3 then applies to that version.
 
-## 6. Current state (2026-12-28)
-`v1.1.0` (commit `6019b44`, 2026-11-22) and `v1.2.0` (commit `39d752b`, 2026-12-05) are tagged and
-released, so both are closed (section 5, step 5). `1.3.0` (commit `7f13c83`)
-and `1.4.0` (commit `ebdb976`) are complete but not tagged. `VERSION` is `1.5.0` as a release candidate: MINOR because of
-a new flag and a new schema (`CHANGELOG.md`). Releasing any of them (pushing the tag `v<VERSION>` on its
-commit) is the owner's decision.
+## 6. Current state (2026-12-29)
+`v1.1.0` (commit `6019b44`, 2026-11-22), `v1.2.0` (commit `39d752b`, 2026-12-05) and `v1.7.0` (commit `eb479b8`, 2026-12-29) are
+tagged and their bundles attested, so all three are closed (section 5, step 5). `1.3.0` to `1.6.0` were never tagged; their changes are
+part of `v1.7.0`. `VERSION` is `1.8.0` as a release candidate: MINOR because of two verdict-tightenings (`CHANGELOG.md`). Pushing the
+tag `v<VERSION>` on its commit is the owner's decision, and so is publishing a GitHub release for a tag.
