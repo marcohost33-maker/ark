@@ -4,7 +4,7 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.7.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.8.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
 - `SCHEMAS/` — 7 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector, baseline_registry, calibration_report, contradiction_rules).

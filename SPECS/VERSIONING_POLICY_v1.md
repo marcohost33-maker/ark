@@ -1,5 +1,5 @@
 # VERSIONING_POLICY_v1
-Version: 1.7.0
+Version: 1.8.0
 Status: PROPOSED
 
 Answers ROADMAP "Versionierungs-Politik nach Freeze (SemVer? Schema-Version getrennt von
