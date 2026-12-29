@@ -61,9 +61,10 @@ names and finite numbers, the form of `metric_snapshot` in `BASELINE_POLICY_v1`.
 - **The values are claims of the producer.** The gate does not recompute them, so its gate `metrics` stays
   `NOT_EVALUATED`; `metrics` in the report marks them `claimed`. With `--recompute-metrics` the metrics of `CALIBRATION_v1` come
   from the pairs of the run instead ("Recomputed in the run gate"), and are marked `recomputed`.
-- Only values that a rule refers to are read. Names are compared code point by code point, without Unicode
+- Only values that a rule refers to are read, with `--recompute-metrics` also every claim of a recomputed name. Names are compared code point by code point, without Unicode
   normalization: a name in another spelling is a missing metric.
-- `kernel.metrics.json` without rules is a kernel like any other; its `metric_snapshot` is not looked at.
+- `kernel.metrics.json` without rules is a kernel like any other; its `metric_snapshot` is not looked at
+  unless `--recompute-metrics` is set.
 - The name is a canonical kernel name: another case (`kernel.METRICS.json`) is `NEG.KERNEL.NAME_CASE_MISMATCH`, with and
   without rules, as for `kernel.baseline.json`.
 

@@ -86,7 +86,7 @@ EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_
 MAX_RULES_DEPTH = 40
 # CALIBRATION_v1, "Recomputed in the run gate". The names a run claims decide how much is computed.
 CLAIM_TOLERANCE = Fraction(1, 10 ** 6)
-MAX_CLAIMED_BINNINGS = 32
+MAX_CLAIMED_BINNINGS = 16
 # PROVENANCE_MINIMAL_v1, "Provenance of a run": where the graph lies.
 PROVENANCE_FILE = ("provenance", "prov.json")
 # A graph names a few kernels. Without a limit a sparse file of the producer takes the memory of the caller.
@@ -446,15 +446,18 @@ def _metric_snapshot(kernel):
     return found if isinstance(found, dict) else None
 
 
-def _recomputed(predictions, claims, rule_names):
+def _recomputed(predictions, claims, rule_names, claims_stored=False):
     """``(neg_ids, members, values)`` of the metrics that follow from the pairs of the run (CALIBRATION_v1).
 
-    ``claims`` is the metric snapshot of the run or ``None``; ``values`` maps every recomputed name to a number for the
+    ``claims`` is the metric snapshot of the run or ``None``; ``claims_stored``: there is a ``kernel.metrics.json``, so
+    ``None`` means that its claims could not be read. ``values`` maps every recomputed name to a number for the
     rules, and is empty if the pairs cannot be used: a claim never takes the place of a value that could not be computed.
     """
+    unread = "kernel.metrics.json has no payload.metric_snapshot object, no claim was compared"
+    unread = unread if claims_stored and claims is None else None
     claims = claims or {}
     names = [name for name in claims if calibration.is_recomputable(name)]
-    members = {"reason": None, "recomputed": [], "mismatched": [],
+    members = {"reason": unread, "recomputed": [], "mismatched": [],
                "not_verified": sorted(claims.keys() - set(names))}
     payload = predictions.get("payload") if isinstance(predictions, dict) else None
     try:
@@ -464,7 +467,7 @@ def _recomputed(predictions, claims, rule_names):
             raise ValueError(f"the run claims ECE and MCE for more than {MAX_CLAIMED_BINNINGS} different bins")
         found = calibration.recompute(payload.get("p"), payload.get("y"), [*names, *rule_names])
     except ValueError as exc:
-        return ["NEG.RECOMPUTE.NOT_EVALUABLE"], {**members, "reason": str(exc)}, {}
+        return ["NEG.RECOMPUTE.NOT_EVALUABLE"], {**members, "reason": str(exc), "not_verified": sorted(claims)}, {}
     values = {name: int(value) if name == "METRIC.pairs" else float(value) for name, value in found.items()}
     for name in sorted(found):
         claim = claims.get(name)
@@ -486,8 +489,6 @@ def check_contradictions(rules, metrics, baseline, recomputed=None):
     absent = {}
     if metrics is None:
         absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the run has no kernel.metrics.json with a payload.metric_snapshot"
-    if recomputed == {}:
-        absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the gate metrics could not recompute anything from kernel.predictions.json"
     if baseline is None:
         absent["NEG.CONTRADICTION.MISSING_BASELINE"] = "; the gates plan.baseline and baseline.registry are not both PASS"
     findings, used = [], {}
@@ -505,8 +506,10 @@ def check_contradictions(rules, metrics, baseline, recomputed=None):
                     used[ref] = {"name": ref, "value": source[name], "origin": origin}
         hits, issues = contradiction_rules.evaluate_rules([rule], own, base)
         found = [(hit.neg_id, hit.summary) for hit in hits]
+        why = {f"Unknown metric: {ref}": "; the gate metrics could not recompute it from kernel.predictions.json"
+               for ref in _metric_refs(rule) if recomputed is not None and calibration.is_recomputable(ref)}
         # A failed evaluation only repeats the unusable value, with the text the producer put there.
-        found += [(issue.code, issue.message + absent.get(issue.code, "")) for issue in issues
+        found += [(issue.code, issue.message + why.get(issue.message, absent.get(issue.code, ""))) for issue in issues
                   if len(issues) == 1 or issue.code != "NEG.CONTRADICTION.EVAL_ERROR"]
         findings += [{"rule_id": rule["rule_id"], "neg_id": neg_id, "severity": rule["severity"], "detail": detail}
                      for neg_id, detail in found]
@@ -891,10 +894,12 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     if recompute_metrics:
         rule_names = [] if contradiction_rules is None else [
             ref for rule in contradiction_rules["rules"] for ref in _metric_refs(rule)]
-        metric_negs, metric_members, recomputed = _recomputed(predictions, _metric_snapshot(metrics), rule_names)
+        metric_negs, metric_members, recomputed = _recomputed(predictions, _metric_snapshot(metrics), rule_names,
+                                                              "kernel.metrics.json" in hashes)
         for neg in metric_negs:
             route(neg)
-        metrics_gate = _gate("metrics", FAIL if metric_negs else NOT_VERIFIED if metric_members["not_verified"] else PASS,
+        metrics_gate = _gate("metrics", FAIL if metric_negs else NOT_VERIFIED
+                             if metric_members["not_verified"] or metric_members["reason"] else PASS,
                              metric_negs, **metric_members)
 
     contradictions = _not_run("contradictions")
@@ -1295,9 +1300,10 @@ def main(argv=None):
     if not on_stdout and not kernel_hash.emit(out):
         complain("validate_run: cannot write to stdout")
         return tool_error
-    unverified = [fn for gate in report["gate_results"] for fn in gate.get("not_verified", ())]
-    if unverified:
-        complain(f"validate_run: content_hash not verified: {', '.join(map(ascii, unverified))}")
+    for gate in report["gate_results"]:
+        if gate.get("not_verified"):
+            what = "metrics not recomputed" if gate["gate"] == "metrics" else "content_hash not verified"
+            complain(f"validate_run: {what}: {', '.join(map(ascii, gate['not_verified']))}")
     if args.strict_exit and rc == 0:
         return strict_exit_code(report["status"])
     return rc

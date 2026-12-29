@@ -26,12 +26,15 @@ severity, which is refused as for every non-downgradable ID.
   pairs from the forecasts and outcomes in the optional `kernel.predictions.json` (`SPECS/CALIBRATION_v1.md`, "Recomputed in the run
   gate"). Until now a rule of the caller judged the number that the producer wrote down: an ECE of 0.25 stated as 0.01 passed a limit of
   0.05. Rules judge the recomputed value now, and never fall back to the claim. New, HARD_FAIL and non-downgradable:
-  - `NEG.RECOMPUTE.NOT_EVALUABLE`: no usable pairs, or claims for more than 32 different bins; the gate states the `reason`;
+  - `NEG.RECOMPUTE.NOT_EVALUABLE`: no usable pairs, or claims for more than 16 different bins; the gate states the `reason`;
   - `NEG.RECOMPUTE.CLAIM_MISMATCH`: a claimed value differs from the recomputed one by more than 0.000001.
 
   It does not prove that the pairs are the right ones or all of them; `METRIC.pairs` lets a rule demand a minimum. Test vectors:
   `TESTVECTORS/run_recompute/`.
 - `calibration.py --bins B --strategy S FILE` prints the calibration report of such a kernel, so that a producer states the same numbers.
+
+### Changed
+- `calibration` adds in integers per denominator: two to four times faster, the same exact results.
 
 ## [1.6.0] - unreleased
 

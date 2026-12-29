@@ -19,7 +19,7 @@ verdict: what is good enough is a rule of the caller (see "Limits").
 Every number stands for the value it states (`HYSTERESIS_FSM_v1`, "Numbers"); sums, bin limits and comparisons are
 exact fractions, so 0.3 lies on the limit 3/10. Refused with an error, never read as "calibrated": no pairs, lists
 of different length, a `p` outside [0, 1], a `y` other than 0 or 1, a boolean, a bin count that is no
-integer from 1 to 1,000,000.
+integer from 1 to 1,000,000. In a JSON file a number is the double nearest to its text (`HYSTERESIS_FSM_v1`).
 
 ## Bins (normative)
 ECE and MCE depend on the bins, so there is no default: the caller states their number `B` and the strategy.
@@ -77,12 +77,14 @@ caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
   used: then the metric is missing (`NEG.CONTRADICTION.UNKNOWN_METRIC` with the severity of the rule). In `metrics` of the
   report their `origin` is `recomputed`. All other names stay `claimed`.
 - `NEG.RECOMPUTE.NOT_EVALUABLE`: there are no usable pairs (the kernel is missing, unreadable or not as above), or the run claims
-  ECE and MCE for more than 32 different bins. `reason` in the gate says which.
+  ECE and MCE for more than 16 different pairs of strategy and `B`. `reason` in the gate says which, and `not_verified` lists
+  every claimed name. The bins of the caller's rules do not count.
 - `NEG.RECOMPUTE.CLAIM_MISMATCH`: a claimed value of a recomputed name is no finite number, or differs from the exact value by more
   than 0.000001. The tolerance is for sums of doubles in other tools. It has no influence on a limit, because the rule sees
   the recomputed value. A claim rounded to fewer digits is a wrong claim.
 - Both are HARD_FAIL and non-downgradable: the caller asked for the check, and the producer may write the `policy.json`.
-- The gate is `NOT_VERIFIED` if nothing is wrong but the run claims a metric under a name that is not recomputed.
+- The gate is `NOT_VERIFIED` if nothing is wrong but the run claims a metric under a name that is not recomputed, or has a
+  `kernel.metrics.json` without an object `payload.metric_snapshot` (`reason` says so): what it claims elsewhere was not compared.
 
 **What it proves:** the metrics follow from the pairs that are in the run. It does not prove that the forecasts are those of the
 model, that the outcomes are true, or that no pair was left out or stated twice. One pair `p = 1, y = 1` gives an ECE of 0. A caller therefore

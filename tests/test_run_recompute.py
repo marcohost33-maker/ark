@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib
 import json
 import math
+import os
 import random
 import shutil
 import subprocess
@@ -147,6 +148,39 @@ def test_other_metrics_stay_claims_and_the_gate_says_so(tmp_path):
     assert report["metrics"] == [{"name": "METRIC.latency", "value": 5, "origin": "claimed"}]
 
 
+def test_a_rise_compares_the_recomputed_value_with_the_registered_one(tmp_path):
+    run = _run(tmp_path, claims={ECE: 0.02})
+    plan = json.loads((run / "kernels" / "kernel.plan.json").read_text(encoding="utf-8"))["payload"]
+    _store(run, "kernel.plan.json", {**plan, "baseline_id": "b1"})
+    baseline = {"baseline_id": "b1", "baseline_type": "release", "baseline_scope": "example", "baseline_version": "1.0.0",
+                "metric_snapshot": {ECE: 0.02}, "selection_policy": "pinned", "created_utc": "2026-12-22T10:10:10Z"}
+    _store(run, "kernel.baseline.json", baseline)
+    entry = {"baseline_id": "b1", "baseline_version": "1.0.0", "content_hash": json.loads(
+        (run / "kernels" / "kernel.baseline.json").read_text(encoding="utf-8"))["content_hash"]}
+    rules = _rules(limit="baseline." + ECE)
+    status, negs, _, report = _outcome(
+        run, rules, baseline_registry={"type": "ark.baseline_registry.v1", "baselines": [entry]})
+    assert (status, negs) == ("REJECT", [LIMIT, MISMATCH])
+    assert report["metrics"] == [{"name": ECE, "value": 0.15, "origin": "recomputed"},
+                                 {"name": "baseline." + ECE, "value": 0.02, "origin": "registered"}]
+
+
+def test_every_rule_gets_its_bins_whatever_the_run_claims(tmp_path):
+    rules = _rules("METRIC.ece_uniform_3", 1)
+    rules["rules"].append({**_rules("METRIC.mce_quantile_4", 1)["rules"][0], "rule_id": "R2"})
+    status, negs, _, report = _outcome(_run(tmp_path, claims={ECE: 0.15}), rules)
+    assert (status, negs, [m["name"] for m in report["metrics"]]) == ("ACCEPT", [], ["METRIC.ece_uniform_3", "METRIC.mce_quantile_4"])
+
+
+def test_the_detail_names_the_right_cause(tmp_path):
+    rules = _rules()
+    rules["rules"][0]["when"] = {"all": [{"gt": [ECE, 1]}, {"gt": ["METRIC.latency", 1]}]}
+    *_, report = _outcome(_run(tmp_path, None, {"METRIC.x": 1}), rules)
+    details = {f["detail"] for f in _gate(report, "contradictions")["findings"]}
+    assert details == {"Unknown metric: METRIC.latency",
+                       f"Unknown metric: {ECE}; the gate metrics could not recompute it from kernel.predictions.json"}
+
+
 def test_a_limit_on_the_number_of_pairs(tmp_path):
     """One pair p = 1, y = 1 has an ECE of 0."""
     run = _run(tmp_path, {"p": [1], "y": [1]})
@@ -164,6 +198,23 @@ def test_the_tolerance_of_a_claim(tmp_path, claim, right):
     assert (status, negs) == (("ACCEPT", []) if right else ("REJECT", [MISMATCH]))
     number = isinstance(claim, (int, float)) and claim is not True
     assert next(m for m in gate["recomputed"] if m["name"] == ECE)["claimed"] == (claim if number else None)
+
+
+@pytest.mark.parametrize("name", ["METRIC.brier", "METRIC.brier_mcb", "METRIC.brier_dsc", "METRIC.brier_unc", "METRIC.pairs",
+                                  "METRIC.mce_uniform_2", "METRIC.ece_quantile_5"])
+def test_a_claim_of_every_kind_is_compared(tmp_path, name):
+    right = float(cal.recompute(PAIRS["p"], PAIRS["y"], [name])[name])
+    assert _outcome(_run(tmp_path, claims={name: right}))[:2] == ("ACCEPT", [])
+    _, negs, gate, _ = _outcome(_run(tmp_path, claims={name: right + 0.01, "METRIC.latency": 5}))
+    assert (negs, gate["result"], gate["mismatched"], gate["not_verified"]) == ([MISMATCH], "FAIL", [name], ["METRIC.latency"])
+
+
+@pytest.mark.parametrize("payload", [{"metric_snapshot": [[ECE, 0.01]]}, {ECE: 0.01}, [], "x"])
+def test_claims_that_cannot_be_read_are_not_a_pass(tmp_path, payload):
+    run = _run(tmp_path)
+    _store(run, "kernel.metrics.json", payload)
+    status, negs, gate, _ = _outcome(run)
+    assert (status, negs, gate["result"]) == ("ACCEPT", [], "NOT_VERIFIED") and "metric_snapshot" in gate["reason"]
 
 
 def test_a_claim_beyond_the_doubles_is_wrong_not_a_traceback():
@@ -185,12 +236,23 @@ def test_the_largest_bin_count_is_recomputed():
     assert cal.binning("METRIC.mce_quantile_1000000") == ("quantile", 10 ** 6)
 
 
-@pytest.mark.parametrize("count, usable", [(32, True), (33, False)])
+@pytest.mark.parametrize("count, usable", [(16, True), (17, False)])
 def test_the_claims_do_not_decide_how_long_the_gate_runs(tmp_path, count, usable):
     values = cal.recompute(PAIRS["p"], PAIRS["y"], [f"METRIC.{m}_uniform_{b}" for b in range(1, count + 1) for m in ("ece", "mce")])
     status, negs, gate, _ = _outcome(_run(tmp_path, claims={name: float(v) for name, v in values.items()}))
     assert (status, negs) == (("ACCEPT", []) if usable else ("REJECT", [NOT_EVALUABLE]))
     assert (gate["reason"] is None) == usable
+    assert gate["not_verified"] == ([] if usable else sorted(values))  # what was not checked is named
+
+
+def test_strategy_and_bins_count_together_and_rules_do_not_count(tmp_path):
+    names = [f"METRIC.ece_{s}_{b}" for s in ("uniform", "quantile") for b in range(1, 10)]
+    claims = {name: float(value) for name, value in cal.recompute(PAIRS["p"], PAIRS["y"], names).items()}
+    assert _outcome(_run(tmp_path, claims=claims))[:2] == ("REJECT", [NOT_EVALUABLE])
+    rules = _rules()
+    rules["rules"] = [{**rules["rules"][0], "rule_id": f"R{i}", "when": {"gt": [f"METRIC.ece_uniform_{i}", 1]}} for i in range(1, 41)]
+    status, negs, _, report = _outcome(_run(tmp_path, claims={ECE: 0.15}), rules)
+    assert (status, negs, len(report["metrics"])) == ("ACCEPT", [], 40)
 
 
 # ---------------------------------------- pairs ---------------------------------------- #
@@ -249,6 +311,12 @@ def test_the_flag(tmp_path, flags, code):
     assert done.returncode == code, done.stderr
 
 
+def test_the_message_says_what_was_not_verified(tmp_path):
+    run = _run(tmp_path, claims={"METRIC.latency": 5})
+    done = _cli("validate_run.py", "--run", run, "--out", tmp_path / "r.json", "--recompute-metrics")
+    assert done.stderr.splitlines() == ["validate_run: metrics not recomputed: 'METRIC.latency'"]
+
+
 @pytest.mark.parametrize("strategy", ["uniform", "quantile"])
 def test_the_claims_of_the_tool_are_accepted_by_the_gate(tmp_path, strategy):
     """The way of a producer: store the pairs, print the report, claim its metrics."""
@@ -261,6 +329,17 @@ def test_the_claims_of_the_tool_are_accepted_by_the_gate(tmp_path, strategy):
     _store(run, "kernel.metrics.json", {"metric_snapshot": {**report["metrics"], "METRIC.pairs": report["n"]}})
     status, negs, gate, _ = _outcome(run)
     assert (status, negs, gate["result"]) == ("ACCEPT", [], "PASS")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a shell, /dev/full and named pipes")
+def test_the_tool_does_not_claim_success_without_output_and_does_not_wait(tmp_path):
+    tool = [sys.executable, str(ROOT / "TOOLS" / "calibration.py"), "--bins", "2", "--strategy", "uniform"]
+    kernel = str(_run(tmp_path) / "kernels" / "kernel.predictions.json")
+    places = [">&-"] + [">/dev/full"] * Path("/dev/full").exists()
+    for place in places:
+        assert subprocess.run(["sh", "-c", f'"$@" {place}', "sh", *tool, kernel], capture_output=True, timeout=60).returncode == 2, place
+    os.mkfifo(tmp_path / "pipe")
+    assert subprocess.run([*tool, str(tmp_path / "pipe")], capture_output=True, timeout=60).returncode == 2
 
 
 @pytest.mark.parametrize("text", ["{", "[]", "{}", '{"payload": {"p": "1", "y": "1"}}', '{"payload": {"p": [2], "y": [1]}}', ""])

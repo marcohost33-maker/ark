@@ -68,7 +68,9 @@ Limits and caller rules:
   code alone. Fail-closed either way (non-zero); a caller that must tell them
   apart deletes the output path first and treats "exit 1 and no report" as a
   tool error.
-- Neither run time nor memory is bounded by a size limit: both grow linearly with the kernels. A caller
+- Neither run time nor memory is bounded by a size limit: both grow linearly with the kernels. With
+  `--recompute-metrics` the factor also grows with the number of different bins (at most 16 from the run, plus those of the rules):
+  30,000 pairs with 10 bins take about a second, with bins and numbers chosen to be slow about ten times that. A caller
   who takes runs from strangers limits size and time around the process.
 - Read the code of the validator itself, never of a pipeline: in
   `validate_run ... | tee log` the shell reports `tee`'s status. Use
@@ -109,7 +111,8 @@ baseline in `kernel.baseline.json` with `payload.baseline_id` (`SPECS/BASELINE_P
 "events": {"threshold": 0.5, "hysteresis_delta": 0.1, "min_duration": 2, "t_unit": "ms"}
 ```
 Of the payloads the gate reads only `root`, `baseline_id`, `baseline_version` and `events` in the plan, `t_grid`, `score`
-and `t_unit` of the events and the fields of a selected baseline. What else a producer writes there is not checked.
+and `t_unit` of the events, the fields of a selected baseline, with rules or `recompute_metrics` the `metric_snapshot` of the metrics,
+and with `recompute_metrics` `p` and `y` of the predictions. What else a producer writes there is not checked.
 `baseline_registry` is the parsed list of the baselines that count (`SCHEMAS/baseline_registry.schema.json`);
 `load_baseline_registry(path)` reads one. Both raise `RegistryError` (a `ValueError`) if it is not usable.
 `contradiction_rules` is the parsed rule document of the caller (`SCHEMAS/contradiction_rules.schema.json`), evaluated on
@@ -152,7 +155,7 @@ is therefore REJECTed by the report schema.
 | `NEG.EVENT.NOT_EVALUABLE` | the plan has `payload.events`, but parameters, units or series cannot be used (HARD_FAIL); `reason` in the gate `events` says why |
 | `NEG.CALIB.*` / `CONTRADICTION.*` / `DYN.*` / `METRIC.*` / `QA.*` | only with `--contradiction-rules`: the `neg_id` of a rule whose `when` is true, with the severity of the rule |
 | `NEG.CONTRADICTION.UNKNOWN_METRIC` / `MISSING_BASELINE` / `TYPE_MISMATCH` / `EVAL_ERROR` | only with `--contradiction-rules`: a rule could not be evaluated properly (metric left out, no registered baseline, value no finite number); severity of the rule |
-| `NEG.RECOMPUTE.NOT_EVALUABLE` / `CLAIM_MISMATCH` | only with `--recompute-metrics`: no usable pairs (`reason` in the gate `metrics` says why) / the run claims a metric that does not follow from its pairs (`SPECS/CALIBRATION_v1.md`); HARD_FAIL, not routable |
+| `NEG.RECOMPUTE.NOT_EVALUABLE` / `CLAIM_MISMATCH` | only with `--recompute-metrics`: no usable pairs, or claims for more than 16 different bins (`reason` in the gate `metrics` says which) / the run claims a metric that does not follow from its pairs (`SPECS/CALIBRATION_v1.md`); HARD_FAIL, not routable |
 | `NEG.PROV.UNREADABLE` / `KERNEL_HASH_MISMATCH` / `KERNEL_NOT_COVERED` / `KERNEL_ABSENT` | only with `--require-provenance`: no usable `provenance/prov.json` (`reason` in the gate says why) / it states another hash for a kernel, also a malformed `jcs-sha256` value / it names a kernel not at all or without a verifiable hash / it names a kernel that the run does not have (`SPECS/PROVENANCE_MINIMAL_v1.md`); HARD_FAIL, not routable |
 | other `NEG.PROV.*` | only with `--require-provenance`: the findings of `provenance_validate` about the graph (WARNING) |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |

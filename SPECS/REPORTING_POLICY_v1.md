@@ -68,7 +68,7 @@ document), `rules` (every `rule_id`, in the order of the file) and `findings` (l
 states it, `detail`); without rules the entry has no further member. `provenance` adds, only if the caller requires it and there is a kernel,
 `digest` (`jcs-sha256` of the graph, or `null`), `reason` (why there is no usable graph, or `null`), `verified`, `mismatched`,
 `not_covered` and `absent` (kernel file names) and `unchecked` (ids of the entities whose stated `hash` was not compared). `metrics` adds, only if the caller
-asks for it, `reason` (why nothing could be recomputed, or `null`), `recomputed` (list of `name`, `value`, `claimed`: the number the
+asks for it, `reason` (why nothing could be recomputed, or no claim compared, or `null`), `recomputed` (list of `name`, `value`, `claimed`: the number the
 run claims, or `null`), `mismatched` (names whose claim is wrong) and `not_verified` (claimed names that are not recomputed). In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
