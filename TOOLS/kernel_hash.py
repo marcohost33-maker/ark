@@ -10,6 +10,7 @@ CLI::
     python TOOLS/kernel_hash.py --check FILE [FILE ...]  # exit 1 unless every hash is verified
     python TOOLS/kernel_hash.py --write FILE [FILE ...]  # store it in content_hash
     python TOOLS/kernel_hash.py --set DIR [DIR ...]      # digest of all kernels in a directory
+    python TOOLS/kernel_hash.py --entities DIR           # their entities for provenance/prov.json
 
 A verified hash shows that the object is the one that was hashed, not who hashed it. The set digest
 does more only for a caller who got it from outside the run (``validate_run --expect-kernel-set``).
@@ -168,6 +169,14 @@ def is_digest(value: Any) -> bool:
     return isinstance(value, str) and _CLAIM_RE.match(value) is not None
 
 
+def claims_scheme(value: Any) -> bool:
+    """True for a value meant to be of this scheme, also a near miss (``JCS-SHA256:...``, a short digest).
+
+    Only :func:`is_digest` values can be right. A near miss is wrong, not unknown: a typo must not turn a check off.
+    """
+    return isinstance(value, str) and value.lstrip().casefold().startswith(SCHEME)
+
+
 def printable(name: str) -> str:
     """``name`` with every code point escaped that an I-JSON report cannot hold.
 
@@ -227,8 +236,8 @@ def require_regular_file(path: str) -> None:
         raise OSError(f"empty or not a regular file: {path}")
 
 
-def directory_set_digest(kernels_dir: str) -> str:
-    """:func:`set_digest` of the kernel files stored in a directory."""
+def _directory_hashes(kernels_dir: str) -> Dict[str, str]:
+    """``file name -> recomputed content hash`` of the kernel files stored in a directory; never empty."""
     names = sorted(filter(is_kernel_name, os.listdir(kernels_dir)))
     if not names:
         raise CanonicalizationError("no kernel.*.json file in this directory")
@@ -237,7 +246,20 @@ def directory_set_digest(kernels_dir: str) -> str:
         path = os.path.join(kernels_dir, name)
         require_regular_file(path)
         hashes[name] = content_hash(_load(path))
-    return set_digest(hashes)
+    return hashes
+
+
+def directory_set_digest(kernels_dir: str) -> str:
+    """:func:`set_digest` of the kernel files stored in a directory."""
+    return set_digest(_directory_hashes(kernels_dir))
+
+
+def directory_entities(kernels_dir: str) -> List[Dict[str, str]]:
+    """The entities that name these kernels in the graph of their run (PROVENANCE_MINIMAL_v1, "Provenance of a run")."""
+    entities = [{"id": f"entity:{name[:-len('.json')]}", "kind": "kernel", "hash": value, "location_ref": f"kernels/{name}"}
+                for name, value in _directory_hashes(kernels_dir).items()]
+    canonical_bytes(entities)  # a file name that no JSON file can hold is an error here, not a broken graph later
+    return entities
 
 
 def check(kernel: Dict[str, Any], recomputed: str | None = None) -> Tuple[str, str]:
@@ -251,7 +273,7 @@ def check(kernel: Dict[str, Any], recomputed: str | None = None) -> Tuple[str, s
     stored = kernel.get("content_hash")
     if not stored:
         return MISSING, "content_hash is missing or empty"
-    if not isinstance(stored, str) or not stored.lstrip().casefold().startswith(SCHEME):
+    if not claims_scheme(stored):
         return UNVERIFIABLE, f"content_hash is not a {SCHEME} value"
     if not _CLAIM_RE.match(stored):
         return MISMATCH, f"malformed {SCHEME} value"
@@ -294,13 +316,20 @@ def main(argv: List[str] | None = None) -> int:
                       help="store the hash in content_hash (rewrites the file with 2-space indentation)")
     mode.add_argument("--set", action="store_true",
                       help="print one digest over names and hashes of the kernel files in each DIRECTORY")
+    mode.add_argument("--entities", action="store_true",
+                      help="print the kernel files in one DIRECTORY as entities for provenance/prov.json (a JSON list)")
     ap.add_argument("files", nargs="+", metavar="FILE")
     args = ap.parse_args(argv)
+    if args.entities and len(args.files) != 1:
+        ap.error("--entities takes one DIRECTORY: a graph belongs to one run")
     rc = 0
     for path in args.files:
         try:
             if args.set:
                 rc = rc if emit(f"{directory_set_digest(path)}  {path}") else 2
+                continue
+            if args.entities:
+                rc = rc if emit(json.dumps(directory_entities(path), indent=2)) else 2
                 continue
             kernel = _load(path)
             if args.check:

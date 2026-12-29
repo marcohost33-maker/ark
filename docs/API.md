@@ -90,7 +90,7 @@ which kernels to expect passes `--expect-kernel-set` (`SPECS/KERNEL_CONTENT_HASH
 A consumer with limits of its own on the metrics passes `--contradiction-rules`; the values it judges are what the producer
 claims.
 A consumer that relies on the provenance of a run passes `--require-provenance`: the run is a REJECT unless
-`provenance/prov.json` is usable and names every kernel with its recomputed content hash. Faults of the graph itself stay
+`provenance/prov.json` is usable and names exactly the kernels of the run with their recomputed content hashes. Faults of the graph itself stay
 WARNING (exit 0); who wants them to stop a run raises them in an own `--policy` or requires `PASS` for the gate.
 A consumer that checks only the exit code of a call without `--strict-exit`
 fails open on REJECT. Making `--strict-exit` the default is a MAJOR change
@@ -125,7 +125,8 @@ explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 `gate_results` names every catalog step with `PASS`, `FAIL`, `NOT_VERIFIED`, `NOT_APPLICABLE` or
 `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`, "Gate results"): `ACCEPT` covers only the gates
 that are `PASS`. Metrics and registry are always
-`NOT_EVALUATED` here, because other tools check them, and provenance unless `require_provenance` is set. The gate `events` carries the windows and findings. The gate
+`NOT_EVALUATED` here, because other tools check them, and provenance unless `require_provenance` is set
+and the run has a kernel. The gate `events` carries the windows and findings. The gate
 `contradictions` is `NOT_EVALUATED` without rules of the caller; with them it names their digest, every `rule_id` and the findings,
 and `metrics` lists the values they refer to.
 `run_id` is the last component of `run_dir` under the host path semantics
@@ -148,7 +149,7 @@ is therefore REJECTed by the report schema.
 | `NEG.EVENT.NOT_EVALUABLE` | the plan has `payload.events`, but parameters, units or series cannot be used (HARD_FAIL); `reason` in the gate `events` says why |
 | `NEG.CALIB.*` / `CONTRADICTION.*` / `DYN.*` / `METRIC.*` / `QA.*` | only with `--contradiction-rules`: the `neg_id` of a rule whose `when` is true, with the severity of the rule |
 | `NEG.CONTRADICTION.UNKNOWN_METRIC` / `MISSING_BASELINE` / `TYPE_MISMATCH` / `EVAL_ERROR` | only with `--contradiction-rules`: a rule could not be evaluated properly (metric left out, no registered baseline, value no finite number); severity of the rule |
-| `NEG.PROV.UNREADABLE` / `KERNEL_HASH_MISMATCH` / `KERNEL_NOT_COVERED` | only with `--require-provenance`: no usable `provenance/prov.json` (`reason` in the gate says why) / it states another hash for a kernel / it names a kernel not at all or without a verifiable hash (`SPECS/PROVENANCE_MINIMAL_v1.md`); HARD_FAIL, not routable |
+| `NEG.PROV.UNREADABLE` / `KERNEL_HASH_MISMATCH` / `KERNEL_NOT_COVERED` / `KERNEL_ABSENT` | only with `--require-provenance`: no usable `provenance/prov.json` (`reason` in the gate says why) / it states another hash for a kernel, also a malformed `jcs-sha256` value / it names a kernel not at all or without a verifiable hash / it names a kernel that the run does not have (`SPECS/PROVENANCE_MINIMAL_v1.md`); HARD_FAIL, not routable |
 | other `NEG.PROV.*` | only with `--require-provenance`: the findings of `provenance_validate` about the graph (WARNING) |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
 | `NEG.ROOT.UNKNOWN_METHOD` | `kernel.plan.json` pins a malformed or non-allowlisted root method |
@@ -353,11 +354,12 @@ check(kernel: dict) -> tuple[str, str]        # (VERIFIED | MISMATCH | UNVERIFIA
 canonical_bytes(value) -> bytes               # RFC 8785 encoding of a parsed I-JSON value
 set_digest({file name: content hash}) -> str  # digest of a set of kernels
 directory_set_digest(kernels_dir) -> str      # the same for the kernel files stored in a directory
+directory_entities(kernels_dir) -> list       # the kernel entities of a provenance graph (prov_min)
 ```
 `content_hash` and `canonical_bytes` raise `CanonicalizationError` (a `ValueError`) for a value without
 canonical form.
 CLI: `python TOOLS/kernel_hash.py [--check | --write] FILE...` prints, checks or stores the hash,
-`--set DIR...` prints the set digest. `--write` rewrites the file with 2-space indentation, and only if
+`--set DIR...` prints the set digest, `--entities DIR` the kernel entities for `provenance/prov.json` as a JSON list. `--write` rewrites the file with 2-space indentation, and only if
 the hash changes; it follows a symbolic link, keeps the file mode and says on stderr when it replaces a
 `jcs-sha256` value that did not match. Exit 0 done / all
 verified; 1 `--check` found a hash that is not verified; 2 usage error or a file that cannot be

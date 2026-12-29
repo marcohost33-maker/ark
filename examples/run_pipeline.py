@@ -17,7 +17,6 @@ field, so re-running yields byte-identical artifacts modulo the timestamp.
 """
 from __future__ import annotations
 
-import argparse
 import os
 import sys
 from datetime import datetime, timezone
@@ -25,6 +24,7 @@ from datetime import datetime, timezone
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "TOOLS"))
 
+import ark_cli  # noqa: E402
 import ark_json  # noqa: E402
 import validate_run as vr  # noqa: E402
 from jsonschema import Draft202012Validator, ValidationError  # noqa: E402
@@ -45,8 +45,11 @@ def _summary(clean: str, neg_ids: list) -> str:
     return f"{len(neg_ids)} finding(s), see neg_ids" if neg_ids else clean
 
 
-def run_pipeline(run_dir: str) -> dict:
-    """Execute the stages; return {gate_report, prov_neg_ids, evidence_profile}."""
+def run_pipeline(run_dir: str, gate_report_ref: str = "reports/gate_report.json") -> dict:
+    """Execute the stages; return {gate_report, prov_neg_ids, evidence_profile}.
+
+    ``gate_report_ref`` names the place where the caller stores the gate report.
+    """
     # Stages 1 and 2 — the run gate. With ``require_provenance`` it also checks that the graph is usable and speaks about
     # the kernels it judged: a graph that is complete in itself may state the hash of any other file.
     gate_report = vr.validate_run(run_dir, require_provenance=True)
@@ -64,15 +67,16 @@ def run_pipeline(run_dir: str) -> dict:
             {
                 "gate_id": "ARK-KERNEL",
                 "summary": _summary("five kernel files present and payload-valid", gate_neg_ids),
-                "evidence_refs": ["reports/gate_report.json"],
+                "evidence_refs": [gate_report_ref],
                 "neg_ids": gate_neg_ids,
             },
             {
                 "gate_id": "ARK-PROV",
                 "summary": _summary(
                     "provenance graph is complete and covers every kernel" if prov_gate["result"] == vr.PASS
-                    else "not evaluated: the run has no kernel to cover", prov_neg_ids),
-                "evidence_refs": ["provenance/prov.json"],
+                    else "not evaluated: the gate found no kernel file to cover", prov_neg_ids),
+                # Only a graph that was read is evidence; otherwise the gate report says why there is none.
+                "evidence_refs": ["provenance/prov.json" if prov_gate.get("digest") else gate_report_ref],
                 "neg_ids": prov_neg_ids,
             },
         ],
@@ -86,7 +90,7 @@ def run_pipeline(run_dir: str) -> dict:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Minimal ARK pipeline example.")
+    ap = ark_cli.ArgumentParser(description="Minimal ARK pipeline example.")
     ap.add_argument("--run", default=os.path.join("examples", "minimal_run"))
     ap.add_argument("--out-dir", default=None, help="Defaults to <run>/reports")
     args = ap.parse_args()
@@ -94,11 +98,12 @@ def main() -> int:
     out_dir = args.out_dir or os.path.join(args.run, "reports")
     artifacts = [os.path.join(out_dir, name) for name in ("gate_report.json", "evidence_profile.json")]
     try:
-        result = run_pipeline(args.run)
+        # With --out-dir the report of this call does not lie in the run, but an older or a planted one may.
+        result = run_pipeline(args.run, f"{out_dir}/gate_report.json" if args.out_dir else "reports/gate_report.json")
         # The writer of the gate: a link planted in the run directory is not followed.
         vr._write_report(result["gate_report"], args.run, artifacts[0])
         vr._write_report(result["evidence_profile"], args.run, artifacts[1])
-    except (OSError, ValueError, RecursionError, ValidationError) as exc:  # PolicyError is a ValueError
+    except (OSError, ValueError, RecursionError, MemoryError, ValidationError) as exc:  # PolicyError is a ValueError
         for path in artifacts:
             vr._discard_stale_report(args.run, path)
         print(f"run_pipeline: no result: {type(exc).__name__}: {str(exc).split(chr(10))[0]}", file=sys.stderr)

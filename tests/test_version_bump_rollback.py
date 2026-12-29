@@ -163,6 +163,14 @@ def test_a_golden_report_of_another_graph_is_drift(tmp_path):
         f"{version_bump.GOLDEN_REPORT}: does not hold the digest of {version_bump.PROV_EXAMPLE} exactly once"]
 
 
+def test_a_digest_that_stands_twice_in_the_golden_report_is_drift(tmp_path):
+    repo, old, new = _prepare(tmp_path)
+    golden = repo / version_bump.GOLDEN_REPORT
+    digest = version_bump.kernel_hash.digest(json.loads((repo / PROV).read_text(encoding="utf-8")))
+    golden.write_text(golden.read_text(encoding="utf-8").replace('"minimal_run"', f'"{digest}"'), encoding="utf-8", newline="\n")
+    assert len(version_bump.version_drift(repo, old)) == 1
+
+
 @pytest.mark.parametrize("case", ["non-tool-agent-version", "compact-layout"])
 def test_provenance_rewrite_must_equal_the_structural_edit(tmp_path, case):
     repo, old, new = _prepare(tmp_path)

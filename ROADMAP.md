@@ -166,17 +166,21 @@ Leitfrage: Wie kann der Erzeuger eines Laufs einer Regel entgehen, die der Empf�
 
 ## Phase 11 — Provenienz an den Lauf gebunden (1.6.0, 2026-12-29)
 Leitfrage: Beweist ein vollständiger Graph etwas über *diese* Kernel? Bis 1.5.0 nicht: Die Beispielpipeline nahm einen Graphen mit einem beliebigen falschen Kernel-Hash an (`ACCEPT`, „minimal graph is complete“). Vertrag: `SPECS/PROVENANCE_MINIMAL_v1.md`, „Provenance of a run“.
-- [x] **`--require-provenance`:** Jeder Kernel muss mit seinem neu berechneten `content_hash` im Graphen stehen, wie bei in-toto und SLSA das Subject über den Digest. Drei NEG-IDs, HARD und nicht herabstufbar.
+- [x] **`--require-provenance`:** Jeder Kernel muss mit seinem neu berechneten `content_hash` im Graphen stehen, wie bei in-toto und SLSA das Subject über den Digest. Vier NEG-IDs, HARD und nicht herabstufbar.
 - [x] **Weglassen lohnt sich nicht:** Fehlende Datei, fehlende Entität und fehlender Hash sind REJECT wie ein falscher Hash. Eine falsche Entität genügt, auch neben einer richtigen.
+- [x] **Vollständig in beide Richtungen** (Selbstprüfung am ersten Kandidaten `3c1c9dc`): Ein Kernel, den der Graph nennt und der Lauf nicht hat, stand nur unter `unchecked`. Eine später entfernte Baseline fiel so nicht auf. Jetzt `NEG.PROV.KERNEL_ABSENT`, wie bei einem BagIt-Manifest (RFC 8493, §3).
+- [x] **Gegenprüfung durch eine zweite Instanz desselben Modells** (2026-12-29, ohne Kenntnis der Selbstprüfung): Ein Beinahe-Hash (`JCS-SHA256:000…`, 63 Stellen, Leerzeichen) neben einer richtigen Entität ergab `PASS`. Jetzt `KERNEL_HASH_MISMATCH`, dieselbe Regel wie für `content_hash` im Kernel. Dazu: Grössengrenze für den Graphen, drei falsche Angaben im Profil der Beispielpipeline, sechs Testlücken.
+- [x] **Der Erzeuger bekommt die Einträge vom Werkzeug** (`kernel_hash.py --entities RUN/kernels`); vorher waren die Hashes von Hand zu übertragen.
 - [x] **Der Report sagt, was nicht verglichen wurde** (`unchecked`) und warum ein Graph unbrauchbar ist (`reason`, ohne Pfad und ohne Text des Erzeugers).
 - [x] Beispiellauf und Beispielpipeline nutzen es; der Graph des Beispiels nannte bis dahin keinen Kernel.
 - [x] Nebenbefunde: Traceback von `validate_prov_min` bei einem Nicht-Graphen; `toms748` lieferte einen NumPy-Skalar.
 - [x] Hinweis aus der ChatGPT-Runde R8 (2026-12-28) zum Regelvertrag übernommen: verglichen wird das geöffnete Objekt, nicht der Urheber der Bytes.
 - [ ] `--require-provenance` als Default: Verschärfung, erst wenn die Erzeuger solche Graphen schreiben (Owner-Entscheid).
+- [ ] Abkürzungen von Schaltern abschalten (`allow_abbrev=False` in `ark_cli`): Mit jedem neuen Schalter kann eine Abkürzung mehrdeutig werden, zuletzt `--require`. Bricht Aufrufer, die abkürzen (Owner-Entscheid).
 - [ ] Wer den Graphen geschrieben hat, bleibt offen. Das braucht eine Signatur oder einen Digest von ausserhalb des Laufs (`--expect-kernel-set`).
 
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf `ebdb976` und 1.5.0 auf dem Merge von Phase 10 und 1.6.0 auf dem von Phase 11. Ohne die früheren Tags geht alles als 1.6.0 hinaus; dafür spricht, dass 1.3.0 und 1.4.0 den in 1.5.0 behobenen Fehler von `--out` enthalten (CWE-59). Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf `ebdb976` und 1.5.0 auf dem Merge von Phase 10 und 1.6.0 auf dem von Phase 11. Ohne die früheren Tags geht alles als 1.6.0 hinaus; dafür spricht, dass 1.3.0 und 1.4.0 den in 1.5.0 behobenen Fehler von `--out` enthalten (CWE-59). **Eilt:** Im veröffentlichten `v1.2.0` überschreibt `validate_run` schon ohne `--out` eine fremde Datei, wenn der Erzeuger im Lauf `reports/gate_report.json` als Link anlegt (nachgestellt 2026-12-29). Bis zu einem neuen Release fremde Läufe nicht mit `v1.2.0` prüfen. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).

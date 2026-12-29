@@ -64,9 +64,9 @@ adds `ignored` (entries of `kernels/` that are no kernel files and were not open
 are `null` if nothing was evaluated, except `reason` with `NEG.EVENT.NOT_EVALUABLE`. `baseline.registry` adds `digest` (`jcs-sha256` of the registry document, or
 `null`). `contradictions` adds, only if the caller supplied rules and they were evaluated, `digest` (`jcs-sha256` of the rule
 document), `rules` (every `rule_id`, in the order of the file) and `findings` (list of `rule_id`, `neg_id`, `severity` as the rule
-states it, `detail`); without rules the entry has no further member. `provenance` adds, only if the caller requires it,
-`digest` (`jcs-sha256` of the graph, or `null`), `reason` (why there is no usable graph, or `null`), `verified`, `mismatched` and
-`not_covered` (kernel file names) and `unchecked` (ids of the entities whose stated `hash` was not compared). In file names and `run_id`, code points that
+states it, `detail`); without rules the entry has no further member. `provenance` adds, only if the caller requires it and there is a kernel,
+`digest` (`jcs-sha256` of the graph, or `null`), `reason` (why there is no usable graph, or `null`), `verified`, `mismatched`,
+`not_covered` and `absent` (kernel file names) and `unchecked` (ids of the entities whose stated `hash` was not compared). In file names and `run_id`, code points that
 I-JSON excludes (surrogates, for a name that is not UTF-8, and noncharacters) are written as escapes.
 
 | `result` | Meaning |

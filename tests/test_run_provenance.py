@@ -22,7 +22,8 @@ pv = importlib.import_module("provenance_validate")
 rf = importlib.import_module("root_finding")
 EXAMPLE = ROOT / "examples" / "minimal_run"
 FINDINGS = ("hard_fail", "soft_fail", "warnings", "known_issues")
-UNREADABLE, MISMATCH, NOT_COVERED = (f"NEG.PROV.{c}" for c in ("UNREADABLE", "KERNEL_HASH_MISMATCH", "KERNEL_NOT_COVERED"))
+UNREADABLE, MISMATCH, NOT_COVERED, ABSENT = (
+    f"NEG.PROV.{c}" for c in ("UNREADABLE", "KERNEL_HASH_MISMATCH", "KERNEL_NOT_COVERED", "KERNEL_ABSENT"))
 WRONG = f"{kh.SCHEME}:{'0' * 64}"
 PLAN = "kernels/kernel.plan.json"
 
@@ -100,7 +101,7 @@ def test_the_report_names_what_was_compared(tmp_path):
     status, gate = _outcome(run)
     assert status == "ACCEPT"
     assert gate == {"gate": "provenance", "result": "PASS", "neg_ids": [], "digest": kh.digest(graph), "reason": None,
-                    "verified": sorted(vr.REQUIRED_KERNEL_FILES), "mismatched": [], "not_covered": [],
+                    "verified": sorted(vr.REQUIRED_KERNEL_FILES), "mismatched": [], "not_covered": [], "absent": [],
                     "unchecked": ["entity:gate_report"]}
 
 
@@ -141,6 +142,39 @@ def test_an_unusable_graph_is_a_reject_with_a_reason(tmp_path, edit, reason):
     assert reason in gate["reason"] and "secret" not in gate["reason"]
 
 
+@pytest.mark.parametrize("stored", ["Provenance", "PROV.json"])
+def test_the_stored_spelling_counts_where_the_system_ignores_case(tmp_path, monkeypatch, stored):
+    """On such a system the file opens under any spelling; only the listing shows the stored one."""
+    run, listdir = _run(tmp_path), os.listdir
+    monkeypatch.setattr(vr.os, "listdir", lambda path: [
+        stored if name.casefold() == stored.casefold() else name for name in listdir(path)])
+    assert _outcome(run)[1]["neg_ids"] == [UNREADABLE]
+
+
+def test_a_graph_over_the_limit_is_not_read(tmp_path, monkeypatch):
+    """A sparse file of terabytes costs the producer nothing and took the memory of the caller."""
+    run = _run(tmp_path)
+    size = (run / "provenance" / "prov.json").stat().st_size
+    monkeypatch.setattr(vr, "MAX_PROVENANCE_BYTES", size)
+    assert _outcome(run)[0] == "ACCEPT"
+    monkeypatch.setattr(vr, "MAX_PROVENANCE_BYTES", size - 1)
+    status, gate = _outcome(run)
+    assert (status, gate["neg_ids"], gate["reason"]) == ("REJECT", [UNREADABLE], f"larger than {size - 1} bytes")
+
+
+def test_a_graph_that_may_not_be_read_is_a_finding(tmp_path, monkeypatch):
+    run, read = _run(tmp_path), vr.read_json
+
+    def refuse(path):
+        if path.endswith("prov.json"):
+            raise PermissionError(13, "denied", path)
+        return read(path)
+
+    monkeypatch.setattr(vr, "read_json", refuse)
+    status, gate = _outcome(run)
+    assert (status, gate["reason"]) == ("REJECT", "not readable as I-JSON: PermissionError")
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
 def test_a_named_pipe_does_not_block_the_gate(tmp_path):
     run = _run(tmp_path)
@@ -167,8 +201,7 @@ def test_only_the_exact_reference_names_a_kernel(tmp_path, ref):
 
 @pytest.mark.parametrize("edit", [
     lambda e: e.pop("hash"), lambda e: e.update(hash=None), lambda e: e.update(hash=""),
-    lambda e: e.update(hash=e["hash"].replace("jcs-sha256", "sha256")), lambda e: e.update(hash=e["hash"].upper()),
-    lambda e: e.update(hash=e["hash"] + "\n")])
+    lambda e: e.update(hash=e["hash"].replace("jcs-sha256", "sha256")), lambda e: e.update(hash="0" * 64)])
 def test_a_hash_that_cannot_be_compared_covers_nothing(tmp_path, edit):
     run = _run(tmp_path)
     graph = _graph(run)
@@ -179,16 +212,51 @@ def test_a_hash_that_cannot_be_compared_covers_nothing(tmp_path, edit):
     assert "kernel.plan.json" not in gate["verified"]
 
 
-@pytest.mark.parametrize("position", [0, 99])
-def test_one_wrong_entity_is_enough(tmp_path, position):
+NEAR_MISSES = ["JCS-SHA256:" + "0" * 64, "jcs-sha256:" + "F" * 64, WRONG[:-1], WRONG + "0", " " + WRONG, WRONG + "\n", "jcs-sha256"]
+
+
+@pytest.mark.parametrize("kind", ["kernel", "dataset"])
+@pytest.mark.parametrize("position, stated", [(0, WRONG), *((99, h) for h in (WRONG, *NEAR_MISSES))])
+def test_one_wrong_entity_is_enough(tmp_path, position, stated, kind):
+    """Also a near miss: next to a correct entity it was only ``unchecked``, and the gate said PASS."""
     run = _run(tmp_path)
     graph = _graph(run)
-    graph["entities"].insert(position, {**_entity(graph), "id": "entity:other", "hash": WRONG})
+    graph["entities"].insert(position, {**_entity(graph), "id": "entity:other", "kind": kind, "hash": stated})
     graph["edges"].append({"type": "wasGeneratedBy", "src": "entity:other", "dst": "activity:plan_run"})
     _write(run, graph)
     status, gate = _outcome(run)
-    assert (status, gate["neg_ids"]) == ("REJECT", [MISMATCH])
+    assert (status, gate["neg_ids"], gate["unchecked"]) == ("REJECT", [MISMATCH], [])
     assert gate["mismatched"] == ["kernel.plan.json"] and "kernel.plan.json" not in gate["verified"]
+
+
+@pytest.mark.parametrize("stated", [lambda h: h.upper(), lambda h: h + "\n", lambda h: " " + h])
+def test_the_right_digest_in_a_wrong_form_is_wrong(tmp_path, stated):
+    """As for the ``content_hash`` in the kernel itself (KERNEL_CONTENT_HASH_v1, section 2)."""
+    run = _run(tmp_path)
+    graph = _graph(run)
+    _entity(graph)["hash"] = stated(_entity(graph)["hash"])
+    _write(run, graph)
+    assert _outcome(run)[1]["neg_ids"] == [MISMATCH]
+
+
+def test_another_scheme_next_to_a_correct_entity_stays_visible(tmp_path):
+    run = _run(tmp_path)
+    graph = _graph(run)
+    graph["entities"].append({**_entity(graph), "id": "entity:other", "hash": "sha256:" + "1" * 64})
+    graph["edges"].append({"type": "wasGeneratedBy", "src": "entity:other", "dst": "activity:plan_run"})
+    _write(run, graph)
+    status, gate = _outcome(run)
+    assert (status, gate["unchecked"], len(gate["verified"])) == ("ACCEPT", ["entity:other"], 5)
+
+
+def test_names_that_a_report_cannot_hold_are_escaped(tmp_path):
+    """Noncharacters are legal in a file name and not in I-JSON. The file system need not store them."""
+    name, wrong = "kernel.\ufdd0.json", "kernel.\ufdd1.json"
+    (_run(tmp_path) / "provenance" / "prov.json").write_text(json.dumps({
+        "entities": [{"id": "e", "kind": "kernel", "location_ref": "kernels/kernel.a.json", "hash": WRONG}],
+        "activities": [], "agents": [], "edges": []}), encoding="utf-8")
+    gate = vr.check_provenance(str(tmp_path / "run"), {name: WRONG, wrong: None, "kernel.a.json": WRONG})[1]
+    assert gate["not_covered"] == ["kernel.\\ufdd0.json", "kernel.\\ufdd1.json"]
 
 
 def test_a_changed_kernel_is_found_although_its_own_hash_is_right(tmp_path):
@@ -233,6 +301,33 @@ def test_optional_and_additional_kernels_need_an_entity_too(tmp_path, name):
     assert gate["neg_ids"] == [] and name in gate["verified"]
 
 
+@pytest.mark.parametrize("stated", [WRONG, None, "sha256:1"])
+def test_a_kernel_of_the_graph_that_the_run_lacks_is_a_finding(tmp_path, stated):
+    """An optional kernel that was removed after the graph was written showed nowhere."""
+    run = _run(tmp_path)
+    graph = _graph(run)
+    graph["entities"].append({"id": "entity:gone", "kind": "kernel", "hash": stated, "location_ref": "kernels/kernel.baseline.json"})
+    graph["edges"].append({"type": "wasGeneratedBy", "src": "entity:gone", "dst": "activity:plan_run"})
+    _write(run, graph)
+    status, gate = _outcome(run)
+    assert (status, gate["neg_ids"], gate["absent"]) == ("REJECT", [ABSENT], ["kernel.baseline.json"])
+    assert gate["unchecked"] == [] and len(gate["verified"]) == 5
+
+
+@pytest.mark.parametrize("ref", [
+    None, "", "kernels", "kernels/", "kernels/notes.json", "kernels/kernel.x.txt", "kernels/old/kernel.x.json", "kernels/kernel.x/y.json",
+    "other/kernel.x.json",
+    "kernels/Kernel.x.json", "kernel.x.json"])
+def test_what_the_gate_would_not_read_as_a_kernel_is_not_missed(tmp_path, ref):
+    run = _run(tmp_path)
+    graph = _graph(run)
+    graph["entities"].append({"id": "entity:other", "kind": "file", "hash": "sha256:1", "location_ref": ref})
+    graph["edges"].append({"type": "wasGeneratedBy", "src": "entity:other", "dst": "activity:plan_run"})
+    _write(run, graph)
+    status, gate = _outcome(run)
+    assert (status, gate["absent"], gate["unchecked"]) == ("ACCEPT", [], ["entity:other"])
+
+
 @pytest.mark.parametrize("stated, neg_id", [(WRONG, MISMATCH), (None, NOT_COVERED)])
 def test_a_kernel_without_a_computable_hash_is_never_verified(tmp_path, stated, neg_id):
     run = _run(tmp_path)
@@ -254,9 +349,9 @@ def test_without_a_kernel_nothing_was_evaluated(tmp_path):
 
 
 # ---------------------------------------- policy ---------------------------------------- #
-@pytest.mark.parametrize("neg_id", [UNREADABLE, MISMATCH, NOT_COVERED])
+@pytest.mark.parametrize("neg_id", [UNREADABLE, MISMATCH, NOT_COVERED, ABSENT])
 @pytest.mark.parametrize("lever", ["waivers", "known_issues", "severity_overrides"])
-def test_no_policy_softens_the_three_ids(tmp_path, neg_id, lever):
+def test_no_policy_softens_these_ids(tmp_path, neg_id, lever):
     """Neither the caller's nor, above all, the one that the producer puts next to the graph."""
     policy = {lever: {neg_id: "WARNING"} if lever == "severity_overrides" else [neg_id]}
     with pytest.raises(vr.PolicyError):
@@ -277,6 +372,41 @@ def test_a_fault_of_the_graph_is_a_note_unless_the_caller_raises_it(tmp_path, po
     got, gate = _outcome(run, policy=policy)
     assert (got, gate["result"], gate["neg_ids"]) == (status, "FAIL", ["NEG.PROV.MISSING_ASSOCIATION_EDGE"])
     assert len(gate["verified"]) == 5  # the kernels are covered all the same
+
+
+# ------------------------------------- the producer ------------------------------------- #
+def _entities(*directories):
+    return subprocess.run([sys.executable, str(ROOT / "TOOLS" / "kernel_hash.py"), "--entities", *map(str, directories)],
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_the_printed_entities_cover_the_run(tmp_path):
+    run = _run(tmp_path)
+    kernel = {"version": "1.0.0", "payload": {"metric_snapshot": {}}, "content_hash": "none"}
+    (run / "kernels" / "kernel.metrics.json").write_text(json.dumps(kernel), encoding="utf-8")
+    done = _entities(run / "kernels")
+    assert done.returncode == 0, done.stderr
+    graph = _graph(run)
+    entities = json.loads(done.stdout)
+    graph["entities"] = entities
+    graph["edges"] = [{"type": "wasGeneratedBy", "src": e["id"], "dst": "activity:plan_run"} for e in entities]
+    graph["edges"] += [{"type": "wasAssociatedWith", "src": "activity:plan_run", "dst": "agent:producer"},
+                       {"type": "wasAssociatedWith", "src": "activity:validate_run", "dst": "agent:ark"}]
+    _write(run, graph)
+    status, gate = _outcome(run)
+    assert (status, gate["result"], len(gate["verified"])) == ("ACCEPT", "PASS", 6)
+
+
+def test_the_example_states_what_the_tool_prints():
+    stated = {e["id"]: e for e in json.loads((EXAMPLE / "provenance" / "prov.json").read_text(encoding="utf-8"))["entities"]}
+    assert all(stated[e["id"]] == e for e in kh.directory_entities(str(EXAMPLE / "kernels")))
+
+
+def test_entities_are_never_an_empty_or_a_mixed_list(tmp_path):
+    (tmp_path / "empty").mkdir()
+    done = _entities(tmp_path / "empty")
+    assert (done.returncode, done.stdout) == (2, "")
+    assert _entities(EXAMPLE / "kernels", EXAMPLE / "kernels").returncode == 2
 
 
 # ------------------------------------------ CLI ------------------------------------------ #

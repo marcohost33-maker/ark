@@ -67,7 +67,7 @@ an ID from these namespaces, so the origin of a finding is never in doubt.
 ## NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
 The conditions are in `SPECS/PROVENANCE_MINIMAL_v1.md` and `SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports
 `NEG.PROV.*` only if its caller requires provenance, and `NEG.ARCHIVE.*` never. The findings about the graph itself are
-WARNING. `NEG.PROV.UNREADABLE`, `KERNEL_HASH_MISMATCH` and `KERNEL_NOT_COVERED` are HARD_FAIL and non-downgradable: they say
+WARNING. `NEG.PROV.UNREADABLE`, `KERNEL_HASH_MISMATCH`, `KERNEL_NOT_COVERED` and `KERNEL_ABSENT` are HARD_FAIL and non-downgradable: they say
 that the run has no provenance, and the producer who left it out may not waive that.
 
 ## Declared, not emitted

@@ -12,10 +12,11 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [1.6.0] - unreleased
 
-**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag and three new NEG IDs of the gate `provenance`. No
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag and four new NEG IDs of the gate `provenance`, one new option of `kernel_hash`. No
 verdict-loosening, no changed default, no schema changed. Without `--require-provenance` report and exit code of
-`validate_run` are the same as in 1.5.0, except that a policy which waives or softens one of the three new IDs is refused, as for
-every non-downgradable ID.
+`validate_run` are the same as in 1.5.0, with two exceptions: a policy that
+names one of the new IDs as waived, known or with another severity is refused, as for every non-downgradable ID; and the
+abbreviation `--require` is ambiguous now (exit 2), it stood for `--require-content-hash`. Write options in full.
 
 **Verdict-tightening** (only for callers of the example):
 - `examples/run_pipeline.py` requires the provenance of the run. A graph that does not cover every kernel with its content
@@ -27,15 +28,22 @@ every non-downgradable ID.
   passed next to kernels it does not name, or with the hash of other content: the example pipeline printed `ACCEPT` and "minimal
   graph is complete". New, HARD_FAIL and non-downgradable:
   - `NEG.PROV.UNREADABLE`: no usable graph under exactly this name; the gate states the `reason`;
-  - `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity states another hash for a kernel than the gate recomputes;
-  - `NEG.PROV.KERNEL_NOT_COVERED`: a kernel is named by no entity, or only without a comparable hash.
+  - `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity states another hash for a kernel than the gate recomputes, also a
+    malformed one (`JCS-SHA256:...`);
+  - `NEG.PROV.KERNEL_NOT_COVERED`: a kernel is named by no entity, or only without a comparable hash;
+  - `NEG.PROV.KERNEL_ABSENT`: an entity names a kernel that the run does not have. An optional kernel (baseline, metrics) that was
+    removed later shows nowhere else.
 
-  The gate lists the kernels `verified`, `mismatched` and `not_covered`, and the entities it did not compare (`unchecked`). It does not
+  The gate lists the kernels `verified`, `mismatched`, `not_covered` and `absent`, and the entities it did not compare (`unchecked`). It does not
   prove who wrote the graph. Test vectors: `TESTVECTORS/run_provenance/`.
+- `kernel_hash --entities DIR` (API: `directory_entities`) prints the kernel entities of such a graph for the producer of a run.
 - The example run states the provenance of its five kernels. `version_bump` keeps the digest of that graph in the golden report
   in lockstep.
 
 ### Fixed
+- `examples/run_pipeline.py`: with `--out-dir` the profile referred to `reports/gate_report.json` in the run, which may be an older
+  report or one planted there; a run too large for the memory ended in a traceback (exit 1) and left an older `ACCEPT` in place; an
+  option given twice took the last value.
 - `validate_prov_min`: a document that is no object, or `edges` that is no list, raised `AttributeError` or `TypeError`; it has
   findings now.
 - `find_root_bracketed`: `toms748` returned its root as a NumPy scalar, every other method as a `float`.

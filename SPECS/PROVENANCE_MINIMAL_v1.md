@@ -55,23 +55,33 @@ A correct graph can belong to another run. `validate_run --require-provenance` (
 checks the graph **and** ties it to the kernels by their content, as in-toto and SLSA tie a statement to its subject
 by digest. It is a requirement of the caller; without it the gate `provenance` stays `NOT_EVALUATED`.
 
-- The graph is the file `provenance/prov.json` of the run, stored under exactly these names, a regular file, I-JSON
-  and valid against `SCHEMAS/prov_min.schema.json`. Anything else, also a missing file, is `NEG.PROV.UNREADABLE`.
+- The graph is the file `provenance/prov.json` of the run, stored under exactly these names, a regular file of at most 64 MiB,
+  I-JSON and valid against `SCHEMAS/prov_min.schema.json`. Anything else, also a missing file, is `NEG.PROV.UNREADABLE`.
+  Links are followed, as for kernel files: the content counts, not where it lies.
+- If the gate found no kernel file, the graph is not opened and the gate stays `NOT_EVALUATED`. The missing kernels have made
+  the run a REJECT already.
 - All constraints above apply, with the severity stated there.
 - An entity **names a kernel** if its `location_ref` is exactly `kernels/<file name>`. No other spelling (`./kernels/...`,
   a backslash, another case) names one.
 - An entity **covers** the kernel it names if its `hash` equals the `content_hash` of that kernel as the gate recomputes it
   (`KERNEL_CONTENT_HASH_v1`), not as the kernel states it.
-- `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity names a kernel and states another `jcs-sha256` value. One such entity is
-  enough, also if a second one covers the kernel: `location_ref` says where the entity lies now.
+- `NEG.PROV.KERNEL_HASH_MISMATCH`: an entity names a kernel and states another `jcs-sha256` value. A near miss (`JCS-SHA256:...`,
+  upper-case digits, a short digest, a blank) is another value, as in `KERNEL_CONTENT_HASH_v1`. One such entity is enough, also if a second one covers the kernel: `location_ref` says where the entity lies now.
 - `NEG.PROV.KERNEL_NOT_COVERED`: a kernel file of the run, required, optional or additional, that no entity covers and
   for which no entity states a wrong value. A `hash` that is absent or of another scheme covers nothing.
+- `NEG.PROV.KERNEL_ABSENT`: an entity has the `location_ref` `kernels/<name>` with a name that the gate would read as a
+  kernel (`kernel.*.json`), and the run has no such file, whatever `hash` it states. An optional kernel (a baseline, metrics, an
+  additional one) that was removed later shows nowhere else.
 
-These three IDs are HARD_FAIL and non-downgradable: the producer writes the graph and may write the `policy.json`, and
-leaving something out must not be better for them than stating it wrongly. A caller who also wants the constraints of the graph
+The kernels of the graph are thus exactly those of the run, as a BagIt manifest is complete only if every file is listed and every
+listed file is there (RFC 8493, section 3). These four IDs are HARD_FAIL and non-downgradable: the producer writes the graph and may write the
+`policy.json`, and leaving something out must not be better for them than stating it wrongly. A caller who also wants the constraints of the graph
 to stop a run raises their severity in an own `--policy`, or requires `PASS` for the gate.
 
 What it proves: the graph speaks about these kernels. It does not prove who wrote it or that the stated activities
 took place. The producer can hash and describe anything; only a digest from outside the run
-(`--expect-kernel-set`) or a signature adds that. The gate compares nothing but kernels; other entities that state a
-`hash` are listed as `unchecked`. A kernel named by an entity outside the run is not looked for.
+(`--expect-kernel-set`) or a signature adds that. The gate compares nothing but kernels; every entity whose `hash`
+it did not compare is listed as `unchecked`, also one that names a kernel with a value of another scheme. An input kernel of another run therefore needs another `location_ref`.
+
+`TOOLS/kernel_hash.py --entities RUN/kernels` prints the kernel entities for the producer of a graph. Activities, agents and
+edges it does not invent: only the producer knows them.

@@ -83,6 +83,8 @@ EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_
 MAX_RULES_DEPTH = 40
 # PROVENANCE_MINIMAL_v1, "Provenance of a run": where the graph lies.
 PROVENANCE_FILE = ("provenance", "prov.json")
+# A graph names a few kernels. Without a limit a sparse file of the producer takes the memory of the caller.
+MAX_PROVENANCE_BYTES = 64 * 1024 * 1024
 _BY_SEVERITY = ("WARNING", "SOFT_FAIL", "HARD_FAIL")
 
 
@@ -480,8 +482,11 @@ def _read_provenance(run_dir):
                 raise ValueError(f"{'/'.join(PROVENANCE_FILE)} is not stored under exactly this name")
             path = os.path.join(path, name)
         kernel_hash.require_regular_file(path)
+        size = os.path.getsize(path)
     except OSError:
         raise ValueError("not a readable, non-empty regular file") from None
+    if size > MAX_PROVENANCE_BYTES:
+        raise ValueError(f"larger than {MAX_PROVENANCE_BYTES} bytes")
     try:
         doc = read_json(path)
     except (OSError, ValueError, RecursionError) as exc:
@@ -494,22 +499,32 @@ def _read_provenance(run_dir):
     return doc
 
 
+def _names_a_kernel_file(ref):
+    """``kernels/<name>`` in the exact spelling, with a name that the gate would read as a kernel."""
+    folder, _, name = (ref or "").partition("/")
+    return folder == "kernels" and "/" not in name and _is_kernel_name(name)
+
+
 def check_provenance(run_dir, hashes):
     """``(neg_ids, members)`` of the graph in ``provenance/prov.json`` (PROVENANCE_MINIMAL_v1, "Provenance of a run").
 
     ``hashes`` maps every kernel file name to its recomputed content hash, or to ``None`` if it has none.
     """
-    members = {"digest": None, "reason": None, "verified": [], "mismatched": [], "not_covered": [], "unchecked": []}
+    members = {"digest": None, "reason": None, "verified": [], "mismatched": [], "not_covered": [], "absent": [],
+               "unchecked": []}
     try:
         doc = _read_provenance(run_dir)
     except ValueError as exc:
         return ["NEG.PROV.UNREADABLE"], {**members, "reason": str(exc)}
     kernels = {f"kernels/{name}": name for name in hashes}
-    covered, wrong = set(), set()
+    covered, wrong, absent = set(), set(), set()
     for entity in doc["entities"]:
-        name, stated = kernels.get(entity.get("location_ref")), entity.get("hash")
-        if name is not None and kernel_hash.is_digest(stated):
+        ref, stated = entity.get("location_ref"), entity.get("hash")
+        name = kernels.get(ref)
+        if name is not None and kernel_hash.claims_scheme(stated):
             (covered if stated == hashes[name] else wrong).add(name)
+        elif name is None and _names_a_kernel_file(ref):
+            absent.add(ref.partition("/")[2])
         elif stated is not None:
             members["unchecked"].append(entity["id"])
     neg = validate_prov_min(doc)
@@ -518,7 +533,10 @@ def check_provenance(run_dir, hashes):
     missing = hashes.keys() - covered - wrong
     if missing:
         neg.append("NEG.PROV.KERNEL_NOT_COVERED")
-    for member, names in (("verified", covered - wrong), ("mismatched", wrong), ("not_covered", missing)):
+    if absent:
+        neg.append("NEG.PROV.KERNEL_ABSENT")
+    for member, names in (("verified", covered - wrong), ("mismatched", wrong), ("not_covered", missing),
+                          ("absent", absent)):
         members[member] = [kernel_hash.printable(name) for name in sorted(names)]
     return neg, {**members, "digest": kernel_hash.digest(doc)}
 
@@ -712,7 +730,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     ``contradiction_rules`` is the caller's parsed rule document (``SCHEMAS/contradiction_rules.schema.json``).
     ``RulesError`` if it is malformed.
 
-    ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that covers every kernel into a REJECT.
+    ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that names exactly its kernels into a REJECT.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
@@ -1170,7 +1188,7 @@ def main(argv=None):
     ap.add_argument(
         "--require-provenance",
         action="store_true",
-        help="REJECT unless provenance/prov.json of the run is usable and names every kernel with its recomputed "
+        help="REJECT unless provenance/prov.json of the run is usable and names exactly the kernels of the run with their recomputed "
         "content hash (SPECS/PROVENANCE_MINIMAL_v1.md).",
     )
     args = ap.parse_args(argv)

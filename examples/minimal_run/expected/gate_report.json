@@ -98,6 +98,7 @@
       "result": "NOT_EVALUATED"
     },
     {
+      "absent": [],
       "digest": "jcs-sha256:d0500e8abde40e434862b0cccc9faee41adea04fa5f0182271265d3ceba795bb",
       "gate": "provenance",
       "mismatched": [],

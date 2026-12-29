@@ -31,9 +31,9 @@ python TOOLS/validate_run.py --run examples/minimal_run --require-provenance \
 On Windows use `py` instead of `python`.
 
 The gate judges kernels and provenance together. `--require-provenance` rejects a run whose `prov.json` is missing or
-unusable, states another hash for a kernel or does not cover one (`SPECS/PROVENANCE_MINIMAL_v1.md`); without the flag the
-gate says `NOT_EVALUATED` about provenance. To write such a graph for an own run, take each `hash` from
-`python TOOLS/kernel_hash.py <run>/kernels/<file>`. The exit code of the orchestrator follows `validate_run --strict-exit` (0 `ACCEPT`/`ACCEPT_WITH_NOTES`, 1 `REJECT`,
+unusable, states another hash for a kernel, does not cover one or names one that is not there (`SPECS/PROVENANCE_MINIMAL_v1.md`); without the flag the
+gate says `NOT_EVALUATED` about provenance. To write such a graph for an own run, take its kernel
+entities from `python TOOLS/kernel_hash.py --entities <run>/kernels`. The exit code of the orchestrator follows `validate_run --strict-exit` (0 `ACCEPT`/`ACCEPT_WITH_NOTES`, 1 `REJECT`,
 3 `REVIEW`, 2 a stage could not run and no artifact is left).
 
 ### Expected output

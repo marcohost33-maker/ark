@@ -36,6 +36,10 @@ python TOOLS/kernel_hash.py --write RUN/kernels/kernel.*.json
 python TOOLS/validate_run.py --run RUN --strict-exit --require-content-hash
 # Empfänger, der die erwarteten Kernel aus sicherer Quelle kennt (Ausgabe von: kernel_hash.py --set RUN/kernels):
 python TOOLS/validate_run.py --run RUN --strict-exit --expect-kernel-set jcs-sha256:...
+# Herkunft des Laufs verlangen: provenance/prov.json nennt genau seine Kernel (SPECS/PROVENANCE_MINIMAL_v1.md).
+# Der Erzeuger bekommt die Einträge für den Graphen vom ersten Aufruf:
+python TOOLS/kernel_hash.py --entities RUN/kernels
+python TOOLS/validate_run.py --run RUN --strict-exit --require-provenance
 # Gewählte Baseline gegen eine eigene Liste gültiger Baselines prüfen (SPECS/BASELINE_POLICY_v1.md):
 python TOOLS/validate_run.py --run RUN --strict-exit --baseline-registry baselines.json
 # Eigene Grenzwerte auf die Metriken anwenden, die der Lauf angibt (SPECS/CONTRADICTION_RULES_DSL_v1.md):
