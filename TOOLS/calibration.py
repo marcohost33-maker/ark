@@ -12,7 +12,6 @@ import math
 import os
 import re
 import sys
-import unicodedata
 from dataclasses import dataclass
 from fractions import Fraction
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -199,11 +198,11 @@ def is_reserved(name: str) -> bool:
     """True for a ``METRIC.*`` name that says it is one of these metrics, but is not recomputed (CALIBRATION_v1, "Reserved names")."""
     if not name.startswith("METRIC.") or is_recomputable(name):
         return False
-    text = "".join(c for c in unicodedata.normalize("NFKC", name.removeprefix("METRIC.")) if unicodedata.category(c) != "Cf")
+    text = "".join(c for c in name.removeprefix("METRIC.") if c.isascii())  # no table of Unicode decides
     # Both readings: `testECE` holds a word that starts at a capital, `eCE` does not.
     words = [word for reading in (text, re.sub(r"([a-z])([A-Z])", r"\1 \2", text))
-             for word in re.findall(r"[^\W\d_]+", reading.casefold())]
-    letters = "".join(c for c in text.casefold() if c.isalpha())
+             for word in re.findall("[a-z]+", reading.lower())]
+    letters = "".join(re.findall("[a-z]", text.lower()))
     return any(map(_RESERVED_WORD_RE.match, words)) or _PAIR_COUNT_RE.fullmatch(letters) is not None
 
 

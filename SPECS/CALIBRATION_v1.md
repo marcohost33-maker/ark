@@ -78,15 +78,16 @@ caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
   report their `origin` is `recomputed`. All other names stay `claimed`.
 - **Reserved names:** a rule on a name that says it is one of these metrics, but is not recomputed (`METRIC.ECE_uniform_10`, `METRIC.ece`),
   would judge the claim again. With the flag such rules are unusable, whatever the run claims: `RulesError`, on the command line
-  a tool error without a report. The list is closed. A name `METRIC.*` that is not recomputed is reserved if, after NFKC
-  normalization and without format characters (category `Cf`), and with `METRIC.` taken off,
+  a tool error without a report. The list is closed. A name `METRIC.*` that is not recomputed is reserved if, with `METRIC.`
+  and every character outside ASCII left out,
   - one of its words starts with `ece` or `mce`, or contains `brier`, `calib` or `spiegelhalter`. A word is a run of letters,
     compared without case; a capital after a small letter also starts one (`testECE`); or
   - its letters are `pair` or `pairs`, with at most `n`, `num`, `number`, `count`, `total` before or after it and `of` before it
     (`METRIC.n_pairs`).
 
   Other names go on (`METRIC.recency`, `METRIC.pairs_per_second`), and so does `baseline.METRIC.*`, for which the registry of the caller vouches.
-  A calibration metric under a name that says nothing of it (`METRIC.score_3`) is not recognised: the report marks it `claimed`.
+  A calibration metric under a name that says nothing of it (`METRIC.score_3`), or in look-alike letters outside ASCII, is not recognised:
+  the report marks it `claimed`.
 - `NEG.RECOMPUTE.NOT_EVALUABLE`: there are no usable pairs (the kernel is missing, unreadable or not as above), or the run claims
   ECE and MCE for more than 16 different pairs of strategy and `B`. `reason` in the gate says which, and `not_verified` lists
   every claimed name. The bins of the caller's rules do not count.

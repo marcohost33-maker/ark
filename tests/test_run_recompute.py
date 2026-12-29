@@ -176,7 +176,7 @@ def test_every_rule_gets_its_bins_whatever_the_run_claims(tmp_path):
     "METRIC.ECE_uniform_10", "METRIC.ece", "METRIC.ece_uniform_10 ", "METRIC. ece_uniform_10", "METRIC.ece_uniform_10\n",
     "METRIC.ece_uniform_010", "METRIC.ece_uniform_0", "METRIC.mce_quantile_1000001", "METRIC.ece-uniform-10", "METRIC.eceuniform10",
     "METRIC.ece_kmeans_2", "METRIC.top1_ece", "METRIC.testECE", "METRIC.eCE", "METRIC.MCE", "METRIC.METRIC.ece_uniform_10",
-    "METRIC.ece_uniform_\u0661\u0660", "METRIC.\uff25\uff23\uff25", "METRIC.e\u200bce_uniform_10", "METRIC.Brier", "METRIC.brier_score",
+    "METRIC.ece_uniform_\u0661\u0660", "METRIC.e\u200bce_uniform_10", "METRIC.Brier", "METRIC.brier_score",
     "METRIC.meanBrierScore", "METRIC.expected_calibration_error", "METRIC.miscalibration", "METRIC.spiegelhalter_z",
     "METRIC.Pairs", "METRIC.pairs ", "METRIC.pair", "METRIC.n_pairs", "METRIC.numPairs", "METRIC.number_of_pairs", "METRIC.pair-count"])
 def test_a_rule_on_a_name_that_only_looks_like_one_is_refused(tmp_path, name):
@@ -193,7 +193,8 @@ def test_a_rule_on_a_name_that_only_looks_like_one_is_refused(tmp_path, name):
 
 @pytest.mark.parametrize("name", [
     "METRIC.latency", "METRIC.recency", "METRIC.precedence", "METRIC.cost_per_piece", "METRIC.pairs_per_second", "METRIC.dropped_pairs",
-    "METRIC.repairs", "METRIC.accuracy", "METRIC.vertical_ibuprofen", "METRIC.dace", "METRIC.n", "METRIC.H\u00f6he", "METRIC.42"])
+    "METRIC.repairs", "METRIC.accuracy", "METRIC.vertical_ibuprofen", "METRIC.dace", "METRIC.n", "METRIC.H\u00f6he", "METRIC.42",
+    "METRIC.\uff25\uff23\uff25"])  # the last one: full-width letters, a stated limit
 def test_a_rule_on_a_foreign_metric_goes_on(tmp_path, name):
     assert not cal.is_reserved(name)
     status, negs, _, report = _outcome(_run(tmp_path, claims={name: 0.01}), _rules(name))

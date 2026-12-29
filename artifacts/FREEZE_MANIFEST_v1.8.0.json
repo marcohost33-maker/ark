@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.8.0_freeze",
-  "created_utc": "2026-12-29T23:03:28.382031+00:00",
+  "created_utc": "2026-12-29T23:39:41.930878+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -74,7 +74,7 @@
     },
     {
       "path": "SPECS/CALIBRATION_v1.md",
-      "sha256": "8ee2192a31117f5359a94e063f0cc6c0c117b351742beff8fcfe256f5dfe6a7d",
+      "sha256": "70d6a08740e35d93b94b204b43a5db4916445a029d90597c3800029805f41ad0",
       "bytes": 7969
     },
     {
@@ -499,8 +499,8 @@
     },
     {
       "path": "TOOLS/calibration.py",
-      "sha256": "d27ee962128dbf1b38a89267ef7ddd4ef2befc6f6e77781e9cce6710ced3dd32",
-      "bytes": 11369
+      "sha256": "992336fc164930d5772765bb0e0f1d95fc1b5912d518fe572acfc45053cbe792",
+      "bytes": 11315
     },
     {
       "path": "TOOLS/contradiction_rules.py",
@@ -754,8 +754,8 @@
     },
     {
       "path": "tests/test_run_recompute.py",
-      "sha256": "39b33bba82ee00089f258601f3901ccce9cfb6b0f986f1ffb1b22cac5a3f1bc7",
-      "bytes": 23214
+      "sha256": "5b023b86d0a7ff3d2cb1df2a3e629b07cf9be1e51955fbee336d9a429e25ca40",
+      "bytes": 23270
     },
     {
       "path": "tests/test_run_rules.py",
