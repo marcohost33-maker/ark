@@ -124,13 +124,70 @@ Limits (stated, not solved here):
 - Step 1 was run independently on 2026-12-28 (gh 2.92.0, Windows) for `v1.1.0` (bundle `5d5c4e90...`) and `v1.2.0`
   (`3ee0d57e...`): exit 0 for the bundle and for four further release files each. Refused with exit 1: the ref of the
   other tag, `ci.yml` instead of `release.yml` as signer workflow, another repository, one altered byte (also refused in
-  step 3, `NEG.ARCHIVE.CHECKSUM_FAIL`).
+  step 3, `NEG.ARCHIVE.CHECKSUM_FAIL`). Repeated for the two bundles on 2026-12-29 with the same result, also for
+  `refs/heads/main` as the ref and for the altered bundle handed over together with the genuine attestation (`--bundle`).
+- The attestation does not protect the tag or the release files. Measured on 2026-12-29: immutable releases are switched
+  off in this repository, the only ruleset covers the branch `main`, and `v1.1.0` and `v1.2.0` are not immutable. A tag
+  can be moved and a release file replaced; step 1 refuses a file that `release.yml` did not build for that tag, but it
+  cannot bring the original back. Both protections are owner settings: immutable releases (tag and files are locked once
+  a release is published) and a tag ruleset for `v*` (covers the time between tag and release).
 - Run several `gh attestation verify` one after the other. Parallel calls disturbed each other in the shared TUF cache and
   refused the genuine bundle as well.
 - On a private repository, attestation storage depends on the plan/settings (section 2).
 - The verifier bootstraps from somewhere: a trusted checkout, or the bundle's own copy
   after step 1 has established the bundle's origin.
 - Independent witness and the DDE→ARK→USK consumer receipt (ARK-R8-005) are separate work.
+
+## 3b. Release checklist (owner)
+
+`release.yml` ends with a workflow artifact, which expires; it creates no GitHub release, on purpose: nothing is
+published before somebody has checked the attestation from outside the build.
+
+- [ ] **Before the tag:** the pull request is merged, `ci.yml` is green on that commit of `main`, `VERSION` and the
+      changelog section name the version, and the two owner settings under "Limits" in section 3a are decided.
+- [ ] **Tag:** the owner tags exactly that commit and pushes only the tag; `release.yml` ends with success.
+- [ ] **Check** with the commands below, saved as a script and run with `bash` in a clean checkout, one call after the
+      other: every file passes, and each of the four probes is refused.
+- [ ] **Release:** only now, from the files that were checked. As a draft first, so that all files are in place before it is
+      published (needed once immutable releases are switched on).
+- [ ] **Afterwards:** download the published bundle again and compare it with the pin.
+
+```sh
+set -eu
+V=1.7.0   # the tagged version
+REPO=marcohost33-maker/ark; B=ARK-Core_v${V}_freeze.tar
+SHA=$(git rev-list -n 1 "v$V")
+RUN=$(gh run list --repo $REPO --workflow release.yml --branch "v$V" --commit "$SHA" --status success --limit 1 \
+  --json databaseId --jq '.[].databaseId')
+test -n "$RUN"                                                  # no successful release run: stop here
+gh run download "$RUN" --repo $REPO --name ark-release-artifacts --dir rel
+check() {  # file, repository, workflow, ref
+  gh attestation verify "$1" --repo "$2" --signer-workflow "$REPO/.github/workflows/$3" --source-ref "$4" \
+    --source-digest "$SHA" --deny-self-hosted-runners
+}
+refused() { if check "$@"; then echo "STOP, accepted: $*"; exit 1; fi; }
+for f in rel/*; do check "$f" $REPO release.yml "refs/tags/v$V"; done
+git show "v$V:artifacts/RELEASE_BUNDLE_v${V}.sha256" | cmp - "rel/RELEASE_BUNDLE_v${V}.sha256"
+(cd rel && sha256sum -c "RELEASE_BUNDLE_v${V}.sha256")
+cp "rel/$B" altered.tar
+printf B | dd of=altered.tar bs=1 conv=notrunc                  # a bundle starts with "A"
+refused altered.tar $REPO release.yml "refs/tags/v$V"           # altered byte
+refused "rel/$B" $REPO release.yml refs/heads/main              # wrong ref
+refused "rel/$B" cli/cli release.yml "refs/tags/v$V"            # wrong repository
+refused "rel/$B" $REPO ci.yml "refs/tags/v$V"                   # wrong workflow
+check "rel/$B" $REPO release.yml "refs/tags/v$V"                # still accepted: the refusals were no outage
+echo "ALL CHECKS PASSED"
+```
+
+Then, and only after `ALL CHECKS PASSED`, with the changelog section of the version as `NOTES.md`:
+
+```sh
+gh release create "v$V" --repo $REPO --verify-tag --draft --title "ARK-Core v$V" --notes-file NOTES.md rel/*
+gh release edit "v$V" --repo $REPO --draft=false
+```
+
+If a check fails: no release, and the tag is not moved. The cause is fixed under the next version
+(`SPECS/VERSIONING_POLICY_v1.md`, section 5).
 
 ## 4. Dependency pinning / lock strategy (hash locks)
 

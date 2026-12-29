@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.7.0_freeze",
-  "created_utc": "2026-12-29T14:19:36.171991+00:00",
+  "created_utc": "2026-12-29T22:15:21.697713+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -589,8 +589,8 @@
     },
     {
       "path": "docs/RELEASE_HARDENING.md",
-      "sha256": "35d7e7a0777df2616798cd105cbcb412629a040317478a87ea0d82cd56e32ff6",
-      "bytes": 11424
+      "sha256": "e36fde4edb3e255a02e333a258fa09509a3df9bdd9da71c9fd0b7dd1969767f1",
+      "bytes": 15186
     },
     {
       "path": "docs/architecture_overview.md",
