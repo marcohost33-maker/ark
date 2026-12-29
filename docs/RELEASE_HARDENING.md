@@ -124,8 +124,9 @@ Limits (stated, not solved here):
 - Step 1 was run independently on 2026-12-28 (gh 2.92.0, Windows) for `v1.1.0` (bundle `5d5c4e90...`) and `v1.2.0`
   (`3ee0d57e...`): exit 0 for the bundle and for four further release files each. Refused with exit 1: the ref of the
   other tag, `ci.yml` instead of `release.yml` as signer workflow, another repository, one altered byte (also refused in
-  step 3, `NEG.ARCHIVE.CHECKSUM_FAIL`). Repeated for the two bundles on 2026-12-29 with the same result, also for
-  `refs/heads/main` as the ref and for the altered bundle handed over together with the genuine attestation (`--bundle`).
+  step 3, `NEG.ARCHIVE.CHECKSUM_FAIL`). Checked again for both bundles on 2026-12-29: exit 0; refused with
+  exit 1 were `refs/heads/main` as the ref, `ci.yml` as signer workflow, another repository, one altered byte, and the
+  altered bundle handed over together with the genuine attestation (`--bundle`).
 - The attestation does not protect the tag or the release files. Measured on 2026-12-29: immutable releases are switched
   off in this repository, the only ruleset covers the branch `main`, and `v1.1.0` and `v1.2.0` are not immutable. A tag
   can be moved and a release file replaced; step 1 refuses a file that `release.yml` did not build for that tag, but it
