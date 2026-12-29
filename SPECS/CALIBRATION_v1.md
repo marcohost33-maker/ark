@@ -1,5 +1,5 @@
 # CALIBRATION_v1
-Version: 1.6.0
+Version: 1.7.0
 Status: DRAFT
 
 Required outputs:
@@ -61,7 +61,35 @@ For an occupied bin with `n_k` pairs: `gap_k = |mean of p - share of y = 1|`.
 - No bootstrap interval: it needs random numbers, which `TOOLS/` does not use. Whoever needs one draws outside and
   states the generator and the seed.
 
+## Recomputed in the run gate (normative)
+A metric in `kernel.metrics.json` is a claim: whoever writes 0.01 there passes a limit of 0.05. `validate_run --recompute-metrics`
+(API: `recompute_metrics`) computes the metrics of this spec from the pairs of the run instead. It is a requirement of the
+caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
+
+- **Pairs:** the optional kernel `kernel.predictions.json` with `payload.p` and `payload.y`, two lists as in "Numbers"; pair `i` is
+  `p[i]`, `y[i]`. Other members of the payload are allowed and not read. As a kernel it is covered by `content_hash`, by the kernel
+  set digest and by the provenance of the run. Its name is canonical: another case is `NEG.KERNEL.NAME_CASE_MISMATCH`, with and
+  without the flag.
+- **Recomputed names:** `METRIC.brier`, `METRIC.brier_mcb`, `METRIC.brier_dsc`, `METRIC.brier_unc`, `METRIC.ece_<strategy>_<B>`,
+  `METRIC.mce_<strategy>_<B>` with `B` from 1 to 1,000,000 without leading zeros, and `METRIC.pairs`, the number of pairs `n`.
+  Computed are `pairs` and the Brier metrics always, ECE and MCE for every name that the run claims or a rule of the caller uses.
+- **Rules judge the recomputed value.** For these names the claim is never used, also not if the pairs cannot be
+  used: then the metric is missing (`NEG.CONTRADICTION.UNKNOWN_METRIC` with the severity of the rule). In `metrics` of the
+  report their `origin` is `recomputed`. All other names stay `claimed`.
+- `NEG.RECOMPUTE.NOT_EVALUABLE`: there are no usable pairs (the kernel is missing, unreadable or not as above), or the run claims
+  ECE and MCE for more than 32 different bins. `reason` in the gate says which.
+- `NEG.RECOMPUTE.CLAIM_MISMATCH`: a claimed value of a recomputed name is no finite number, or differs from the exact value by more
+  than 0.000001. The tolerance is for sums of doubles in other tools. It has no influence on a limit, because the rule sees
+  the recomputed value. A claim rounded to fewer digits is a wrong claim.
+- Both are HARD_FAIL and non-downgradable: the caller asked for the check, and the producer may write the `policy.json`.
+- The gate is `NOT_VERIFIED` if nothing is wrong but the run claims a metric under a name that is not recomputed.
+
+**What it proves:** the metrics follow from the pairs that are in the run. It does not prove that the forecasts are those of the
+model, that the outcomes are true, or that no pair was left out or stated twice. One pair `p = 1, y = 1` gives an ECE of 0. A caller therefore
+also sets a limit on `METRIC.pairs`, and compares the pairs with a source outside the run if there is one (the expected number of
+cases, `--expect-kernel-set`).
+
 ## Limits (NEG IDs)
-The tool reports no NEG ID. A limit is a rule of `CONTRADICTION_RULES_DSL_v1` on the metrics above, against a number or
+`calibration` itself reports no NEG ID. A limit is a rule of `CONTRADICTION_RULES_DSL_v1` on the metrics above, against a number or
 a baseline. For its `neg_id` the prefix `NEG.CALIB.` is reserved (SOFT_FAIL): `NEG.CALIB.<MEASURE>_LIMIT` against a number,
 `NEG.CALIB.<MEASURE>_RISE` against the baseline, for example `NEG.CALIB.ECE_RISE`.

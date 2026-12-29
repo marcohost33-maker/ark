@@ -26,6 +26,9 @@ HARD_EXACT = {
     "NEG.PROV.KERNEL_HASH_MISMATCH",
     "NEG.PROV.KERNEL_NOT_COVERED",
     "NEG.PROV.KERNEL_ABSENT",
+    # Metrics that the caller wants computed from the pairs of the run (CALIBRATION_v1).
+    "NEG.RECOMPUTE.NOT_EVALUABLE",
+    "NEG.RECOMPUTE.CLAIM_MISMATCH",
 }
 SOFT_PREFIXES = ("NEG.CALIB.", "NEG.QA.", "NEG.DYN.", "NEG.METRIC.", "NEG.CONTRADICTION.")
 SOFT_EXACT = {
@@ -58,6 +61,8 @@ NON_DOWNGRADABLE = {
     "NEG.PROV.KERNEL_HASH_MISMATCH",
     "NEG.PROV.KERNEL_NOT_COVERED",
     "NEG.PROV.KERNEL_ABSENT",
+    "NEG.RECOMPUTE.NOT_EVALUABLE",
+    "NEG.RECOMPUTE.CLAIM_MISMATCH",
 }
 
 # Kernel integrity is the reproducibility anchor: missing kernel files are

@@ -19,11 +19,12 @@ validate_run(run_dir: str, policy: dict | None = None,
              expect_kernel_set: str | None = None,
              baseline_registry: dict | None = None,
              contradiction_rules: dict | None = None,
-             require_provenance: bool = False) -> dict    # gate report
+             require_provenance: bool = False,
+             recompute_metrics: bool = False) -> dict    # gate report
 ```
 CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
 [--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE] [--contradiction-rules FILE]
-[--require-provenance]`
+[--require-provenance] [--recompute-metrics]`
 (default output `DIR/reports/gate_report.json`, prints the path; with `--out /dev/stdout` prints the report alone). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
@@ -88,7 +89,9 @@ requires `PASS` for the gate `kernel.content_hash` (below). That does not notice
 changed and hashed again, swapped with another or added. A consumer who knows from a trusted place
 which kernels to expect passes `--expect-kernel-set` (`SPECS/KERNEL_CONTENT_HASH_v1.md`, section 4).
 A consumer with limits of its own on the metrics passes `--contradiction-rules`; the values it judges are what the producer
-claims.
+claims. With `--recompute-metrics` the calibration metrics (`SPECS/CALIBRATION_v1.md`) are computed from the pairs in the
+optional `kernel.predictions.json` instead; a run without usable pairs, or with a claim that differs, is a REJECT. Such a consumer
+also sets a limit on `METRIC.pairs`: few or chosen pairs give any value.
 A consumer that relies on the provenance of a run passes `--require-provenance`: the run is a REJECT unless
 `provenance/prov.json` is usable and names exactly the kernels of the run with their recomputed content hashes. Faults of the graph itself stay
 WARNING (exit 0); who wants them to stop a run raises them in an own `--policy` or requires `PASS` for the gate.
@@ -124,9 +127,9 @@ explicit dict is validated the same way. See `docs/POLICY_LOADING.md`.
 `known_issues`, `metrics`, `gate_results`.
 `gate_results` names every catalog step with `PASS`, `FAIL`, `NOT_VERIFIED`, `NOT_APPLICABLE` or
 `NOT_EVALUATED` (`SPECS/REPORTING_POLICY_v1.md`, "Gate results"): `ACCEPT` covers only the gates
-that are `PASS`. Metrics and registry are always
-`NOT_EVALUATED` here, because other tools check them, and provenance unless `require_provenance` is set
-and the run has a kernel. The gate `events` carries the windows and findings. The gate
+that are `PASS`. The registry is always
+`NOT_EVALUATED` here, because other tools check it, metrics unless `recompute_metrics` is set, and provenance unless
+`require_provenance` is set and the run has a kernel. The gate `events` carries the windows and findings. The gate
 `contradictions` is `NOT_EVALUATED` without rules of the caller; with them it names their digest, every `rule_id` and the findings,
 and `metrics` lists the values they refer to.
 `run_id` is the last component of `run_dir` under the host path semantics
@@ -137,7 +140,7 @@ is therefore REJECTed by the report schema.
 | NEG ID | When |
 |---|---|
 | `NEG.KERNEL.MISSING_<NAME>` | a required kernel file is not stored under its EXACT (case-sensitive) name (always HARD, not routable) |
-| `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json` and `kernel.metrics.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
+| `NEG.KERNEL.NAME_CASE_MISMATCH` | a stored name differs from a canonical kernel name (the five required ones or the spec-defined `kernel.baseline.json`, `kernel.metrics.json` and `kernel.predictions.json`) only by case (`kernel.PLAN.json`, `kernel.BASELINE.json`, `KERNEL.plan.json`) or two kernel names collide case-insensitively; same verdict on case-sensitive and case-insensitive file systems (always HARD, not routable) |
 | `NEG.KERNEL.UNREADABLE` | kernel file is not valid UTF-8 I-JSON (duplicate member name, `NaN`/`Infinity`, surrogate or noncharacter: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md`), not an object, or cannot be materialised (integer of more than 640 digits, nesting deeper than 512 levels), or is not a regular file (named pipe, device, directory); also when `kernels/` cannot be listed |
 | `NEG.KERNEL.MISSING_HASH` / `MISSING_VERSION` / `MISSING_PAYLOAD` | field missing or empty (`payload`: missing or `null`; `{}` is content) |
 | `NEG.KERNEL.HASH_MISMATCH` | `content_hash` claims the scheme `jcs-sha256`, but is malformed, differs from the recomputed value, or the kernel has no canonical form (`SPECS/KERNEL_CONTENT_HASH_v1.md`); always checked |
@@ -149,6 +152,7 @@ is therefore REJECTed by the report schema.
 | `NEG.EVENT.NOT_EVALUABLE` | the plan has `payload.events`, but parameters, units or series cannot be used (HARD_FAIL); `reason` in the gate `events` says why |
 | `NEG.CALIB.*` / `CONTRADICTION.*` / `DYN.*` / `METRIC.*` / `QA.*` | only with `--contradiction-rules`: the `neg_id` of a rule whose `when` is true, with the severity of the rule |
 | `NEG.CONTRADICTION.UNKNOWN_METRIC` / `MISSING_BASELINE` / `TYPE_MISMATCH` / `EVAL_ERROR` | only with `--contradiction-rules`: a rule could not be evaluated properly (metric left out, no registered baseline, value no finite number); severity of the rule |
+| `NEG.RECOMPUTE.NOT_EVALUABLE` / `CLAIM_MISMATCH` | only with `--recompute-metrics`: no usable pairs (`reason` in the gate `metrics` says why) / the run claims a metric that does not follow from its pairs (`SPECS/CALIBRATION_v1.md`); HARD_FAIL, not routable |
 | `NEG.PROV.UNREADABLE` / `KERNEL_HASH_MISMATCH` / `KERNEL_NOT_COVERED` / `KERNEL_ABSENT` | only with `--require-provenance`: no usable `provenance/prov.json` (`reason` in the gate says why) / it states another hash for a kernel, also a malformed `jcs-sha256` value / it names a kernel not at all or without a verifiable hash / it names a kernel that the run does not have (`SPECS/PROVENANCE_MINIMAL_v1.md`); HARD_FAIL, not routable |
 | other `NEG.PROV.*` | only with `--require-provenance`: the findings of `provenance_validate` about the graph (WARNING) |
 | `NEG.KERNEL.INVALID_SEMVER` | `version` is not a SemVer 2.0.0 string |
@@ -268,11 +272,15 @@ a root: `converged` speaks about the bracket, and a pole has a sign change as we
 
 ```python
 calibrate(p, y, bins, strategy) -> CalibrationReport    # strategy: "uniform" | "quantile"
+recompute(p, y, names) -> dict    # exact values: METRIC.pairs, Brier metrics, ECE and MCE for the bins in names
+is_recomputable(name) -> bool
 ```
 Contract: `SPECS/CALIBRATION_v1.md`. `p`: forecast probabilities, `y`: outcomes 0 or 1. All sums and bin limits are
 exact fractions. `CalibrationReport` has `curve` (occupied bins with `count`, `positive`, `mean_p`, `rate`, `gap`),
 `exact_metrics` (fractions), `metrics` (doubles, for `evaluate_rules`), `spiegelhalter_z` and `as_dict()`, the artifact of
 `SCHEMAS/calibration_report.schema.json`. `ValueError` for input without a meaning.
+CLI: `python TOOLS/calibration.py --bins B --strategy uniform|quantile RUN/kernels/kernel.predictions.json` prints that artifact; its
+`metrics` are what a run may claim in `kernel.metrics.json`. Exit 0 done; 2 usage error, unusable file or stdout.
 
 The tool gives no verdict. A limit is a rule:
 ```python

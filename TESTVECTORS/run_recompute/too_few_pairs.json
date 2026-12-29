@@ -1,0 +1,48 @@
+{
+  "name": "run_recompute_too_few_pairs",
+  "inputs": {
+    "kernel_predictions": {
+      "p": [
+        1
+      ],
+      "y": [
+        1
+      ]
+    },
+    "contradiction_rules": {
+      "type": "ark.contradiction_rules.v1",
+      "rules": [
+        {
+          "rule_id": "CAL_1",
+          "when": {
+            "lt": [
+              "METRIC.pairs",
+              100
+            ]
+          },
+          "neg_id": "NEG.CALIB.ECE_LIMIT",
+          "severity": "SOFT_FAIL",
+          "summary": "limit"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "REVIEW",
+    "neg_ids": [
+      "NEG.CALIB.ECE_LIMIT"
+    ],
+    "metrics": {
+      "METRIC.brier": 0.0,
+      "METRIC.brier_mcb": 0.0,
+      "METRIC.brier_dsc": 0.0,
+      "METRIC.brier_unc": 0.0,
+      "METRIC.pairs": 1
+    }
+  },
+  "tags": [
+    "calibration",
+    "run",
+    "negative"
+  ]
+}

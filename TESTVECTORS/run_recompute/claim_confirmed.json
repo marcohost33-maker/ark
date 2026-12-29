@@ -1,0 +1,54 @@
+{
+  "name": "run_recompute_claim_confirmed",
+  "inputs": {
+    "kernel_predictions": {
+      "p": [
+        0.25,
+        0.75
+      ],
+      "y": [
+        0,
+        1
+      ]
+    },
+    "metric_snapshot": {
+      "METRIC.ece_uniform_2": 0.25,
+      "METRIC.brier": 0.0625
+    },
+    "contradiction_rules": {
+      "type": "ark.contradiction_rules.v1",
+      "rules": [
+        {
+          "rule_id": "CAL_1",
+          "when": {
+            "gt": [
+              "METRIC.ece_uniform_2",
+              0.3
+            ]
+          },
+          "neg_id": "NEG.CALIB.ECE_LIMIT",
+          "severity": "SOFT_FAIL",
+          "summary": "limit"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "status": "ACCEPT",
+    "neg_ids": [],
+    "metrics": {
+      "METRIC.brier": 0.0625,
+      "METRIC.brier_mcb": 0.0625,
+      "METRIC.brier_dsc": 0.25,
+      "METRIC.brier_unc": 0.25,
+      "METRIC.pairs": 2,
+      "METRIC.ece_uniform_2": 0.25,
+      "METRIC.mce_uniform_2": 0.25
+    }
+  },
+  "tags": [
+    "calibration",
+    "run",
+    "positive"
+  ]
+}

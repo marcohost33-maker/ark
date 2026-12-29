@@ -1,5 +1,5 @@
 # NEG_SEVERITY_MAPPING_v1
-Version: 1.6.0
+Version: 1.7.0
 Status: DRAFT
 
 Central mapping from NEG IDs to severity:
@@ -63,6 +63,11 @@ could not be evaluated properly. These findings differ from all others in two wa
 
 A rule may use `NEG.CALIB.*`, `NEG.CONTRADICTION.*`, `NEG.DYN.*`, `NEG.METRIC.*` and `NEG.QA.*`. No other check of the run gate reports
 an ID from these namespaces, so the origin of a finding is never in doubt.
+
+## NEG.RECOMPUTE.*
+`NEG.RECOMPUTE.NOT_EVALUABLE` and `NEG.RECOMPUTE.CLAIM_MISMATCH` (`SPECS/CALIBRATION_v1.md`, "Recomputed in the run gate"), only if the
+caller asks for it. Both are HARD_FAIL and non-downgradable. The namespace is one of its own because `NEG.METRIC.*` and
+`NEG.CALIB.*` belong to the rules of the caller.
 
 ## NEG.PROV.*, NEG.ARCHIVE.SCHEMA_FAIL and SCHEMATRON_FAIL
 The conditions are in `SPECS/PROVENANCE_MINIMAL_v1.md` and `SPECS/ARCHIVE_CONFORMANCE_v1.md`. The run gate reports

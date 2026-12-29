@@ -19,6 +19,7 @@ import json
 import os
 import sys
 from datetime import datetime, timezone
+from fractions import Fraction
 
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
@@ -27,9 +28,11 @@ from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 import ark_cli  # the one command-line parser: no option twice
 import ark_json  # the one JSON grammar (I-JSON, RFC 7493): no duplicate names, NaN, surrogates
 import ark_time  # the one date-time grammar (RFC 3339)
+import calibration
 import contradiction_rules
 import event_hysteresis
 import kernel_hash
+from ark_number import exact
 from ark_semver import SEMVER_RE
 from provenance_validate import validate_prov_min
 from severity_mapping import classify_neg_id, is_non_downgradable
@@ -70,7 +73,7 @@ GATES = ("policy", "kernel.files", "kernel.structure", "kernel.content_hash", "k
          "plan.baseline", "baseline.registry", "report.schema", "registry.contracts", "events", "metrics",
          "contradictions", "provenance")
 # Catalog steps this tool does not perform. ACCEPT says nothing about them.
-FOREIGN_GATES = ("registry.contracts", "metrics")
+FOREIGN_GATES = ("registry.contracts",)
 
 # BASELINE_POLICY_v1, "Required fields".
 BASELINE_TYPES = ("run-local", "release", "project", "gold-standard")
@@ -81,6 +84,9 @@ EVENT_PARAMETERS = {"threshold": "threshold", "hysteresis_delta": "delta", "min_
 
 # CONTRADICTION_RULES_DSL_v1, "Rule file": levels of objects and lists. Far below what any interpreter can recurse into.
 MAX_RULES_DEPTH = 40
+# CALIBRATION_v1, "Recomputed in the run gate". The names a run claims decide how much is computed.
+CLAIM_TOLERANCE = Fraction(1, 10 ** 6)
+MAX_CLAIMED_BINNINGS = 32
 # PROVENANCE_MINIMAL_v1, "Provenance of a run": where the graph lies.
 PROVENANCE_FILE = ("provenance", "prov.json")
 # A graph names a few kernels. Without a limit a sparse file of the producer takes the memory of the caller.
@@ -440,16 +446,48 @@ def _metric_snapshot(kernel):
     return found if isinstance(found, dict) else None
 
 
-def check_contradictions(rules, metrics, baseline):
+def _recomputed(predictions, claims, rule_names):
+    """``(neg_ids, members, values)`` of the metrics that follow from the pairs of the run (CALIBRATION_v1).
+
+    ``claims`` is the metric snapshot of the run or ``None``; ``values`` maps every recomputed name to a number for the
+    rules, and is empty if the pairs cannot be used: a claim never takes the place of a value that could not be computed.
+    """
+    claims = claims or {}
+    names = [name for name in claims if calibration.is_recomputable(name)]
+    members = {"reason": None, "recomputed": [], "mismatched": [],
+               "not_verified": sorted(claims.keys() - set(names))}
+    payload = predictions.get("payload") if isinstance(predictions, dict) else None
+    try:
+        if not isinstance(payload, dict):
+            raise ValueError("the run has no usable kernel.predictions.json")
+        if len({calibration.binning(name) for name in names} - {None}) > MAX_CLAIMED_BINNINGS:
+            raise ValueError(f"the run claims ECE and MCE for more than {MAX_CLAIMED_BINNINGS} different bins")
+        found = calibration.recompute(payload.get("p"), payload.get("y"), [*names, *rule_names])
+    except ValueError as exc:
+        return ["NEG.RECOMPUTE.NOT_EVALUABLE"], {**members, "reason": str(exc)}, {}
+    values = {name: int(value) if name == "METRIC.pairs" else float(value) for name, value in found.items()}
+    for name in sorted(found):
+        claim = claims.get(name)
+        number = contradiction_rules._is_numeric_literal(claim)
+        if name in claims and not (number and abs(exact(claim, name) - found[name]) <= CLAIM_TOLERANCE):
+            members["mismatched"].append(name)
+        members["recomputed"].append({"name": name, "value": values[name], "claimed": claim if number else None})
+    return ["NEG.RECOMPUTE.CLAIM_MISMATCH"] if members["mismatched"] else [], members, values
+
+
+def check_contradictions(rules, metrics, baseline, recomputed=None):
     """``(findings, used)`` of the caller's ``rules``.
 
     ``metrics`` and ``baseline`` are metric snapshots, ``None`` if there is none a rule may use. ``used``: the values the
     rules refer to, for ``report["metrics"]``. A finding of a rule that could not be evaluated carries the
-    severity of the rule too: a producer must not gain from leaving a metric out.
+    severity of the rule too: a producer must not gain from leaving a metric out. ``recomputed``: values that replace the
+    claims of every recomputable name, ``None`` if the caller did not ask for them.
     """
     absent = {}
     if metrics is None:
         absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the run has no kernel.metrics.json with a payload.metric_snapshot"
+    if recomputed == {}:
+        absent["NEG.CONTRADICTION.UNKNOWN_METRIC"] = "; the gate metrics could not recompute anything from kernel.predictions.json"
     if baseline is None:
         absent["NEG.CONTRADICTION.MISSING_BASELINE"] = "; the gates plan.baseline and baseline.registry are not both PASS"
     findings, used = [], {}
@@ -459,6 +497,8 @@ def check_contradictions(rules, metrics, baseline):
         for ref in _metric_refs(rule):
             name = ref.removeprefix("baseline.")
             values, source, origin = (own, metrics, "claimed") if name == ref else (base, baseline, "registered")
+            if name == ref and recomputed is not None and calibration.is_recomputable(name):
+                source, origin = recomputed, "recomputed"
             if source is not None and name in source:
                 values[name] = source[name]
                 if contradiction_rules._is_numeric_literal(source[name]):
@@ -552,7 +592,7 @@ _is_kernel_name = kernel_hash.is_kernel_name
 # ``kernel.baseline.json``; CONTRADICTION_RULES_DSL_v1: ``kernel.metrics.json``).
 # Their exact spelling is enforced like the required
 # ones, so ``kernel.BASELINE.json`` cannot pass as a merely "other" kernel.
-OPTIONAL_KERNEL_FILES = ("kernel.baseline.json", "kernel.metrics.json")
+OPTIONAL_KERNEL_FILES = ("kernel.baseline.json", "kernel.metrics.json", "kernel.predictions.json")
 CANONICAL_KERNEL_FILES = REQUIRED_KERNEL_FILES + OPTIONAL_KERNEL_FILES
 _CANONICAL_FOLDED = {f.casefold() for f in CANONICAL_KERNEL_FILES}
 
@@ -715,7 +755,7 @@ def _run_id(run_dir, _path=os.path):
 
 
 def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None,
-                 contradiction_rules=None, require_provenance=False):
+                 contradiction_rules=None, require_provenance=False, recompute_metrics=False):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -731,6 +771,9 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     ``RulesError`` if it is malformed.
 
     ``require_provenance`` turns a run without a usable ``provenance/prov.json`` that names exactly its kernels into a REJECT.
+
+    ``recompute_metrics`` computes the metrics of CALIBRATION_v1 from ``kernel.predictions.json``: rules judge these values,
+    and a run without usable pairs, or that claims other values, is a REJECT.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
@@ -791,7 +834,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     hashes = {}
     root_negs = []
     root_pinned = False
-    plan = baseline = events = metrics = None
+    plan = baseline = events = metrics = predictions = None
     for fn in names:
         if _is_kernel_name(fn):
             path = os.path.join(kernels_dir, fn)
@@ -818,6 +861,8 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
                 events = obj
             if fn == "kernel.metrics.json":
                 metrics = obj
+            if fn == "kernel.predictions.json":
+                predictions = obj
             if fn == "kernel.plan.json":
                 plan = obj
                 payload = obj.get("payload") if isinstance(obj, dict) else None
@@ -842,12 +887,23 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
     for neg in set_negs + baseline_negs + registry_negs + event_negs:
         route(neg)
 
+    metrics_gate, recomputed = _not_run("metrics"), None
+    if recompute_metrics:
+        rule_names = [] if contradiction_rules is None else [
+            ref for rule in contradiction_rules["rules"] for ref in _metric_refs(rule)]
+        metric_negs, metric_members, recomputed = _recomputed(predictions, _metric_snapshot(metrics), rule_names)
+        for neg in metric_negs:
+            route(neg)
+        metrics_gate = _gate("metrics", FAIL if metric_negs else NOT_VERIFIED if metric_members["not_verified"] else PASS,
+                             metric_negs, **metric_members)
+
     contradictions = _not_run("contradictions")
     if contradiction_rules is not None:
         # A baseline the caller did not register is a limit the producer chose.
         registered = baseline_registry is not None and baseline_selected and not baseline_negs + registry_negs
         findings, report["metrics"] = check_contradictions(
-            contradiction_rules, _metric_snapshot(metrics), _metric_snapshot(baseline) if registered else None)
+            contradiction_rules, _metric_snapshot(metrics), _metric_snapshot(baseline) if registered else None,
+            recomputed)
         severities = {}
         for found in findings:
             severities[found["neg_id"]] = max(
@@ -897,7 +953,7 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         "events",
         FAIL if event_negs else NOT_EVALUATED if not plan_known or events_stated and not events_known
         else PASS if events_stated else NOT_APPLICABLE, event_negs, **event_members))
-    gate_results += [contradictions, provenance]
+    gate_results += [metrics_gate, contradictions, provenance]
     gate_results.extend(_not_run(name) for name in FOREIGN_GATES)
     gate_results.sort(key=lambda gate: GATES.index(gate["gate"]))
 
@@ -1191,6 +1247,12 @@ def main(argv=None):
         help="REJECT unless provenance/prov.json of the run is usable and names exactly the kernels of the run with their recomputed "
         "content hash (SPECS/PROVENANCE_MINIMAL_v1.md).",
     )
+    ap.add_argument(
+        "--recompute-metrics",
+        action="store_true",
+        help="Compute ECE, MCE, Brier score and the number of pairs from kernel.predictions.json of the run. Rules judge "
+        "these values; REJECT without usable pairs or if the run claims others (SPECS/CALIBRATION_v1.md).",
+    )
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -1208,7 +1270,8 @@ def main(argv=None):
             report = validate_run(args.run, policy=loaded_policy,
                                   require_content_hash=args.require_content_hash,
                                   expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,
-                                  contradiction_rules=rules, require_provenance=args.require_provenance)
+                                  contradiction_rules=rules, require_provenance=args.require_provenance,
+                                  recompute_metrics=args.recompute_metrics)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")

@@ -10,6 +10,29 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [Unreleased]
 
+## [1.7.0] - unreleased
+
+**Classification (VERSIONING_POLICY section 3): MINOR.** One new flag, two new NEG IDs of the gate `metrics`, one new command line. No
+verdict-loosening, no changed default, no schema changed. Without `--recompute-metrics` report and exit code of `validate_run` are
+the same as in 1.6.0, except for the tightening below and for a policy that names one of the new IDs as waived, known or with another
+severity, which is refused as for every non-downgradable ID.
+
+**Verdict-tightening** (inputs that passed before and fail now):
+- `validate_run`: `kernel.predictions.json` is a canonical kernel name, so another case of it (`kernel.PREDICTIONS.json`) is
+  `NEG.KERNEL.NAME_CASE_MISMATCH`, as for `kernel.baseline.json` and `kernel.metrics.json`.
+
+### Added
+- `validate_run --recompute-metrics` (API: `recompute_metrics`): the run gate computes ECE, MCE, the Brier metrics and the number of
+  pairs from the forecasts and outcomes in the optional `kernel.predictions.json` (`SPECS/CALIBRATION_v1.md`, "Recomputed in the run
+  gate"). Until now a rule of the caller judged the number that the producer wrote down: an ECE of 0.25 stated as 0.01 passed a limit of
+  0.05. Rules judge the recomputed value now, and never fall back to the claim. New, HARD_FAIL and non-downgradable:
+  - `NEG.RECOMPUTE.NOT_EVALUABLE`: no usable pairs, or claims for more than 32 different bins; the gate states the `reason`;
+  - `NEG.RECOMPUTE.CLAIM_MISMATCH`: a claimed value differs from the recomputed one by more than 0.000001.
+
+  It does not prove that the pairs are the right ones or all of them; `METRIC.pairs` lets a rule demand a minimum. Test vectors:
+  `TESTVECTORS/run_recompute/`.
+- `calibration.py --bins B --strategy S FILE` prints the calibration report of such a kernel, so that a producer states the same numbers.
+
 ## [1.6.0] - unreleased
 
 **Classification (VERSIONING_POLICY section 3): MINOR.** One new flag and four new NEG IDs of the gate `provenance`, one new option of `kernel_hash`. No
@@ -383,7 +406,8 @@ validators (`validate_run`, `provenance_validate`, `event_hysteresis`, `severity
 for 1.0.5; it is the baseline that 1.1.0 is classified against.
 
 [Unreleased]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...HEAD
-[1.6.0]: https://github.com/marcohost33-maker/ark/compare/24285ad...HEAD
+[1.7.0]: https://github.com/marcohost33-maker/ark/compare/29681f9...HEAD
+[1.6.0]: https://github.com/marcohost33-maker/ark/compare/24285ad...29681f9
 [1.5.0]: https://github.com/marcohost33-maker/ark/compare/ebdb976...24285ad
 [1.4.0]: https://github.com/marcohost33-maker/ark/compare/7f13c83...ebdb976
 [1.3.0]: https://github.com/marcohost33-maker/ark/compare/v1.2.0...7f13c83

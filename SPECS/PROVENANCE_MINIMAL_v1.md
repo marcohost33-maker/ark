@@ -1,5 +1,5 @@
 # PROVENANCE_MINIMAL_v1
-Version: 1.6.0
+Version: 1.7.0
 Status: DRAFT
 
 Minimal graph:
