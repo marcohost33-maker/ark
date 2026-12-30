@@ -1,5 +1,5 @@
 # CONTRADICTION_RULES_DSL_v1
-Version: 1.7.0
+Version: 1.8.0
 Status: DRAFT
 
 Whitelist-based JSON DSL.
@@ -43,7 +43,8 @@ the limits it is judged by. Without rules the gate `contradictions` is `NOT_EVAL
 - At least one rule. No rule is not "no contradiction".
 - The document has a canonical form (`KERNEL_CONTENT_HASH_v1`), so the report can always state its digest. An integer
   literal beyond 2^53 - 1 is therefore refused; `1e16` is a double and allowed.
-- A file that is missing, unreadable or malformed, that lies in the run directory, or that is reached through a link
+- A file that is missing, unreadable or malformed, that lies in the run directory or is an alternate data stream of it (`RUN:name`
+  on NTFS, elsewhere an ordinary file beside the run), or that is reached through a link
   stored there is a tool error without a report, never a skipped check. The same holds for a path that leads to
   another file than the one judged, or whose target cannot be told for certain. That last comparison is about the
   identity of the open file: the bytes that are read come from the object that was judged. It says nothing about who
@@ -60,7 +61,9 @@ names and finite numbers, the form of `metric_snapshot` in `BASELINE_POLICY_v1`.
 `content_hash` and by the kernel set digest.
 - **The values are claims of the producer.** The gate does not recompute them, so its gate `metrics` stays
   `NOT_EVALUATED`; `metrics` in the report marks them `claimed`. With `--recompute-metrics` the metrics of `CALIBRATION_v1` come
-  from the pairs of the run instead ("Recomputed in the run gate"), and are marked `recomputed`.
+  from the pairs of the run instead ("Recomputed in the run gate"), and are marked `recomputed`; a rule on
+  a name that is reserved there (`METRIC.ece`) makes the rules unusable. With `--require-recomputed-rules` every `METRIC.*` name
+  that is not recomputed does.
 - Only values that a rule refers to are read, with `--recompute-metrics` also every claim of a recomputed name. Names are compared code point by code point, without Unicode
   normalization: a name in another spelling is a missing metric.
 - `kernel.metrics.json` without rules is a kernel like any other; its `metric_snapshot` is not looked at

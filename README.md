@@ -4,7 +4,7 @@
 Contradiction- und Governance-Kernel für **reproduzierbare wissenschaftliche und Engineering-Pipelines**.
 Deterministische Python-Tools + JSON-Schemas. Coworker-Research Governance-Stack (Säule 2/4).
 
-**Status:** v1.7.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
+**Status:** v1.8.0 (Release-Kandidat, noch nicht getaggt; letzter Release: der höchste Tag `v*`; Release-Notes: `CHANGELOG.md`). Lokal geprüft: `compileall` OK, Freeze-Manifest-Gate (NG-002) in sync, `ruff check .` clean, `pytest` am Stand `ebdb976` 1147 passed, 2 skipped (für den aktuellen Stand gilt der CI-Lauf; verifiziert lokal 2026-12-26, Linux, Python 3.12.3, 3.13.18 und 3.14.6, je eigenes venv; Skips: 0444-Datei bleibt für root schreibbar, Test für Dateisysteme ohne Gross-/Kleinschreibung; hash-verifiziert aus `requirements-ci.txt`, ruff 0.15.18).
 
 ## Inhalt
 - `SCHEMAS/` — 7 JSON-Schemas (gate_report, prov_min, report_evidence_profile, testvector, baseline_registry, calibration_report, contradiction_rules).
@@ -48,6 +48,8 @@ python TOOLS/validate_run.py --run RUN --strict-exit --contradiction-rules rules
 # Der Erzeuger legt die Paare in kernel.predictions.json ab und bekommt seine Kennzahlen vom ersten Aufruf:
 python TOOLS/calibration.py --bins 10 --strategy quantile RUN/kernels/kernel.predictions.json
 python TOOLS/validate_run.py --run RUN --strict-exit --recompute-metrics --contradiction-rules rules.json
+# Streng: Regeln auf Metriken, die nicht nachgerechnet werden, sind ein Fehler (schliesst --recompute-metrics ein):
+python TOOLS/validate_run.py --run RUN --strict-exit --require-recomputed-rules --contradiction-rules rules.json
 # Release-Bundle bauen (nur wenn es dem gepinnten Digest entspricht) und als Konsument prüfen:
 python TOOLS/release_bundle.py --out dist
 python TOOLS/release_bundle.py --verify "dist/ARK-Core_v$(cat VERSION)_freeze.tar" --extract ./unpacked

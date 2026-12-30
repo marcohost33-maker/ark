@@ -172,6 +172,116 @@ def test_every_rule_gets_its_bins_whatever_the_run_claims(tmp_path):
     assert (status, negs, [m["name"] for m in report["metrics"]]) == ("ACCEPT", [], ["METRIC.ece_uniform_3", "METRIC.mce_quantile_4"])
 
 
+@pytest.mark.parametrize("name", [
+    "METRIC.ECE_uniform_10", "METRIC.ece", "METRIC.ece_uniform_10 ", "METRIC. ece_uniform_10", "METRIC.ece_uniform_10\n",
+    "METRIC.ece_uniform_010", "METRIC.ece_uniform_0", "METRIC.mce_quantile_1000001", "METRIC.ece-uniform-10", "METRIC.eceuniform10",
+    "METRIC.ece_kmeans_2", "METRIC.top1_ece", "METRIC.testECE", "METRIC.eCE", "METRIC.MCE", "METRIC.METRIC.ece_uniform_10",
+    "METRIC.ece_uniform_\u0661\u0660", "METRIC.e\u200bce_uniform_10", "METRIC.Brier", "METRIC.brier_score",
+    "METRIC.meanBrierScore", "METRIC.expected_calibration_error", "METRIC.miscalibration", "METRIC.spiegelhalter_z",
+    "METRIC.Pairs", "METRIC.pairs ", "METRIC.pair", "METRIC.n_pairs", "METRIC.numPairs", "METRIC.number_of_pairs", "METRIC.pair-count"])
+def test_a_rule_on_a_name_that_only_looks_like_one_is_refused(tmp_path, name):
+    """The producer writes 0.01 under that name; it was judged as `claimed`."""
+    assert cal.is_reserved(name) and not cal.is_recomputable(name)
+    rules = _rules(name)
+    for claims in ({name: 0.01}, None):  # whatever the run says
+        with pytest.raises(vr.RulesError, match="R1 refers to .* reserved"):
+            _outcome(_run(tmp_path, claims=claims), rules)
+    # Accept control: without the flag every metric is a claim, and says so.
+    report = vr.validate_run(str(_run(tmp_path, claims={name: 0.01})), contradiction_rules=rules)
+    assert (report["status"], report["metrics"][0]["origin"]) == ("ACCEPT", "claimed")
+
+
+@pytest.mark.parametrize("name", [
+    "METRIC.latency", "METRIC.recency", "METRIC.precedence", "METRIC.cost_per_piece", "METRIC.pairs_per_second", "METRIC.dropped_pairs",
+    "METRIC.repairs", "METRIC.accuracy", "METRIC.vertical_ibuprofen", "METRIC.dace", "METRIC.n", "METRIC.H\u00f6he", "METRIC.42",
+    "METRIC.\uff25\uff23\uff25"])  # the last one: full-width letters, a stated limit
+def test_a_rule_on_a_foreign_metric_goes_on(tmp_path, name):
+    assert not cal.is_reserved(name)
+    status, negs, _, report = _outcome(_run(tmp_path, claims={name: 0.01}), _rules(name))
+    assert (status, negs, report["metrics"][0]["origin"]) == ("ACCEPT", [], "claimed")
+    assert _outcome(_run(tmp_path, claims={name: 1}), _rules(name))[:2] == ("REJECT", [LIMIT])
+
+
+@pytest.mark.parametrize("name", ["METRIC.brier", "METRIC.pairs", "METRIC.ece_uniform_10", "METRIC.mce_quantile_1000000"])
+def test_a_recomputed_name_is_not_reserved(tmp_path, name):
+    assert not cal.is_reserved(name) and not cal.is_reserved("baseline.METRIC.ece")
+    # The registry of the caller vouches for a baseline, under whatever name.
+    rules = _rules(name, "baseline.METRIC.ECE_uniform_10", severity="SOFT_FAIL")
+    assert _outcome(_run(tmp_path), rules)[:2] == ("REVIEW", ["NEG.CONTRADICTION.MISSING_BASELINE"])
+
+
+def test_a_reserved_name_deep_in_a_later_rule_is_a_tool_error(tmp_path):
+    run, path, out = _run(tmp_path, claims={"METRIC.ece": 0.01}), tmp_path / "rules.json", tmp_path / "r.json"
+    rules = _rules()
+    rules["rules"].append({**_rules()["rules"][0], "rule_id": "R2", "when": {"any": [{"not": {"lt": [1, "METRIC.ece"]}}]}})
+    path.write_text(json.dumps(rules), encoding="utf-8")
+    args = ("--run", run, "--out", out, "--strict-exit", "--contradiction-rules", path)
+    assert _cli("validate_run.py", *args).returncode == 1 and out.exists()  # the control writes a report: `not` holds
+    done = _cli("validate_run.py", *args, "--recompute-metrics")
+    assert (done.returncode, out.exists()) == (2, False)  # and no older verdict stays
+    assert "R2 refers to 'METRIC.ece'" in done.stderr and "Traceback" not in done.stderr
+
+
+NEUTRAL = ["METRIC.score_3", "METRIC.valece", "METRIC.testece_uniform_2", "METRIC.expected_cal_error", "METRIC.E.C.E", "METRIC.latency",
+           "METRIC.\uff25\uff23\uff25", "METRIC.ece"]
+
+
+@pytest.mark.parametrize("name", NEUTRAL)
+def test_strict_rules_refuse_every_metric_that_is_not_recomputed(tmp_path, name):
+    run, rules = _run(tmp_path, claims={name: 0.01}), _rules(name)
+    with pytest.raises(vr.RulesError, match="R1 refers to .* no registered recomputation"):
+        vr.validate_run(str(run), contradiction_rules=rules, require_recomputed_rules=True)
+    # Also behind a branch that decides first, and as the right side of a comparison.
+    rules["rules"][0]["when"] = {"any": [{"gt": ["METRIC.pairs", 0]}, {"not": {"lt": [1, name]}}]}
+    with pytest.raises(vr.RulesError, match="no registered recomputation"):
+        vr.validate_run(str(run), contradiction_rules=rules, require_recomputed_rules=True)
+
+
+def test_strict_rules_imply_the_recomputation_and_judge_like_it(tmp_path):
+    run = _run(tmp_path, claims={ECE: 0.15, "METRIC.latency": 3})  # an unused claim is no obstacle
+    for limit, status in ((0.05, "REJECT"), (0.25, "ACCEPT")):
+        strict = vr.validate_run(str(run), contradiction_rules=_rules(limit=limit), require_recomputed_rules=True)
+        plain = vr.validate_run(str(run), contradiction_rules=_rules(limit=limit), recompute_metrics=True)
+        assert {**strict, "created_utc": None} == {**plain, "created_utc": None}
+        assert (strict["status"], strict["metrics"]) == (status, [{"name": ECE, "value": 0.15, "origin": "recomputed"}])
+
+
+@pytest.mark.parametrize("also", [{}, {"recompute_metrics": True}], ids=["alone", "with_recompute_metrics"])
+def test_strict_rules_look_at_every_rule_and_hold_beside_the_other_flag(tmp_path, also):
+    run, rules = str(_run(tmp_path, claims={"METRIC.score_3": 0.01})), _rules("METRIC.brier", limit=0.99)
+    assert vr.validate_run(run, contradiction_rules=rules, require_recomputed_rules=True, **also)["status"] == "ACCEPT"  # the control
+    rules["rules"].append({**_rules("METRIC.score_3", limit=0.99)["rules"][0], "rule_id": "R2"})
+    error = None
+    try:
+        vr.validate_run(run, contradiction_rules=rules, require_recomputed_rules=True, **also)
+    except vr.RulesError as exc:
+        error = str(exc)
+    assert error is not None and "R2 refers to" in error and "no registered recomputation" in error
+
+
+def test_strict_rules_accept_a_registered_baseline(tmp_path):
+    rules = _rules(ECE, "baseline.METRIC.latency", severity="SOFT_FAIL")
+    report = vr.validate_run(str(_run(tmp_path)), contradiction_rules=rules, require_recomputed_rules=True)
+    assert (report["status"], report["soft_fail"]) == ("REVIEW", ["NEG.CONTRADICTION.MISSING_BASELINE"])
+
+
+def test_strict_rules_need_rules(tmp_path):
+    with pytest.raises(vr.RulesError, match="requires a rules document"):
+        vr.validate_run(str(_run(tmp_path)), require_recomputed_rules=True)
+
+
+def test_strict_rules_on_the_command_line_leave_no_older_verdict(tmp_path):
+    run, path, out = _run(tmp_path, claims={"METRIC.score_3": 0.01}), tmp_path / "rules.json", tmp_path / "r.json"
+    args = ("--run", run, "--out", out, "--strict-exit", "--require-recomputed-rules")
+    path.write_text(json.dumps(_rules(limit=0.25)), encoding="utf-8")
+    done = _cli("validate_run.py", *args, "--contradiction-rules", path)
+    assert (done.returncode, [m["origin"] for m in json.loads(out.read_text(encoding="utf-8"))["metrics"]]) == (0, ["recomputed"]), done.stderr
+    path.write_text(json.dumps(_rules("METRIC.score_3")), encoding="utf-8")
+    done = _cli("validate_run.py", *args, "--contradiction-rules", path)
+    assert (done.returncode, out.exists()) == (2, False) and "Traceback" not in done.stderr
+    assert _cli("validate_run.py", *args).returncode == 2  # no rules: nothing the flag could hold
+
+
 def test_the_detail_names_the_right_cause(tmp_path):
     rules = _rules()
     rules["rules"][0]["when"] = {"all": [{"gt": [ECE, 1]}, {"gt": ["METRIC.latency", 1]}]}

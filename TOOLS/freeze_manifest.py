@@ -33,7 +33,7 @@ import ark_json  # noqa: E402  (the one JSON grammar, I-JSON, stdlib only)
 import ark_time  # noqa: E402  (the one date-time grammar, RFC 3339, stdlib only)
 
 # Default freeze manifest, relative to the repository root.
-DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.7.0.json")
+DEFAULT_MANIFEST = os.path.join("artifacts", "FREEZE_MANIFEST_v1.8.0.json")
 
 # Paths (relative, POSIX-style) excluded from the manifest's own file list.
 # The manifest cannot contain its own hash (chicken/egg); excluding it is correct,

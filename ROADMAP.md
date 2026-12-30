@@ -4,12 +4,12 @@
 > Reihenfolge = Vorschlag, nicht Zusage. Richtung entscheidet Coworker-Research.
 
 ## Stand
-- **v1.7.0 (Release-Kandidat, nicht getaggt; letzter Release v1.2.0, 2026-12-05):** 7 JSON-Schemas, 16 Specs,
+- **v1.8.0 (Release-Kandidat, nicht getaggt; zuletzt getaggt v1.7.0, 2026-12-29):** 7 JSON-Schemas, 16 Specs,
   7 deterministische Python-Werkzeuge (`validate_run`, `provenance_validate`, `event_hysteresis`,
   `severity_mapping`, `root_finding`, `contradiction_rules`, `calibration`) + Integritäts-/Release-Tools
   (`freeze_manifest`, `release_gate`, `ark_semver`, `ark_json`, `ark_time`, `ark_number`, `ark_cli`, `kernel_hash`, `release_sbom`, `release_bundle`,
-  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.7.0.json` (SHA-256 je Datei),
-  `RELEASE_BUNDLE_v1.7.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
+  `version_bump`), Testvektoren, `FREEZE_MANIFEST_v1.8.0.json` (SHA-256 je Datei),
+  `RELEASE_BUNDLE_v1.8.0.sha256` (gepinnter Digest des Release-Bundles), `CHANGELOG.md`.
 - **CI-Gates aktiv (verifiziert 2026-09-28; Zählung lokal 2026-11-18):** `ruff check .` clean · `compileall`
   aller TOOLS/tests · Freeze-Manifest-Gate (NG-002, fail-closed) · `pytest` **1147 passed, 2 skipped** (Stand `ebdb976`, lokal 2026-12-26, Linux, py3.12/3.13/3.14) ·
   Release-SBOM-Pfad (`release_sbom.py`, jeder PR) · Release-Bundle gegen Digest-Pin (`release_bundle.py`, jeder PR, alle 4 Plattform-Jobs) ·
@@ -65,7 +65,7 @@
 - [x] Falsifikation R8-004 am Kopf `ff29b7a` (2026-11-20): ein Bundle-Manifest mit doppeltem JSON-Key (zweites `files`/`artifact`) wurde akzeptiert — Python liest den letzten Wert, andere Parser den ersten (Parser-Differenzial im Closed-World-Verifier). Jetzt I-JSON (RFC 7493) im Bundle-Verifier, im Build und im Freeze-Gate: Duplikat-Keys und `NaN`/`Infinity` -> `NEG.ARCHIVE.MANIFEST_MISMATCH`; Freeze-Gate verweigert auch ein Nicht-Objekt (vorher `AttributeError`). Member-Pfade: `COM0`/`LPT0` reserviert (OneDrive/SharePoint). 11 neue Tests, alle am alten Kopf rot. Verschärfung = MINOR (deckt sich mit dem fälligen 1.1.0).
 - [x] Selbstkritik #45 (2026-11-20): Duplikat-Keys galten nur für das Manifest; `validate_run` (Kernel/Policy), `release_gate`, `release_sbom` lasen weiter lax, und RFC 7493 verbietet zusätzlich Surrogate/Nicht-Zeichen (auch escaped). Jetzt **eine** JSON-Grammatik `TOOLS/ark_json.py` (I-JSON, stdlib, Muster `ark_semver`) für alle Entscheidungspfade; Struktur-Test verbietet `json.load(s)` sonst in `TOOLS/`. Abbildung auf bestehende IDs (`NEG.KERNEL.UNREADABLE`, `NEG.POLICY.UNREADABLE`, `NEG.ARCHIVE.MANIFEST_MISMATCH`), keine neue NEG-ID. 32 Tests, 9/9 Mutanten erkannt. Vertrag: `SPECS/STRICT_JSON_SCHEMA_HARDENING_v1.md` „Input grammar“.
 - [x] ARK-R8-001, unabhängige Prüfung (Vero, 2026-12-28, gh 2.92.0, Windows): `gh attestation verify` für `v1.1.0` (Bundle `5d5c4e90…`) und `v1.2.0` (`3ee0d57e…`) mit `--signer-workflow` release.yml, `--source-ref` des Tags und `--deny-self-hosted-runners`: rc 0, je vier weitere Release-Dateien rc 0. Negativproben rc 1: Ref des anderen Tags (die Meldung nennt beide), Workflow `ci.yml` statt `release.yml` (`v1.2.0`, sonst gleicher Aufruf), fremdes Repo (HTTP 404), ein geändertes Byte (HTTP 404; `release_bundle.py --verify` meldet dazu `NEG.ARCHIVE.CHECKSUM_FAIL`). Aufrufe nacheinander, siehe `docs/RELEASE_HARDENING.md` §3a.
-- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar): geschützte Tags/Ruleset. Owner-Schritt.
+- [ ] ARK-R8-001 Rest (**nicht** durch Quellcode erfüllbar): Tag-Schutz. Gemessen 2026-12-29: unveränderliche Releases sind im Repo ausgeschaltet (`immutable-releases`: `enabled: false`), das einzige Ruleset gilt für den Branch `main`, `v1.1.0` und `v1.2.0` sind nicht unveränderlich. Zwei Owner-Einstellungen: unveränderliche Releases einschalten; Tag-Ruleset für `v*` gegen Verschieben und Löschen. Die Attestierung selbst ist geprüft (Punkt darüber, wiederholt 2026-12-29); Ablauf für jedes Release: `docs/RELEASE_HARDENING.md` §3b.
 - [ ] Wheel/sdist auf einem Index: weiterhin Owner-Entscheid (braucht importierbaren Paketnamen/Layout = Public-Surface-Entscheid; wäre zusätzliches Subject, kein Ersatz).
 - [ ] ARK-R8-005 echter Consumer-Receipt DDE→ARK→USK — Owner-Entscheid / Cross-Repo.
 
@@ -84,6 +84,7 @@
 
 ## Phase 6 — Vorwärtskompatibilität und Interop-Eingang (2026-12-05)
 - [x] Python 3.14 (CPython im Bugfix-Support) gemessen statt angenommen: hash-gelockte Installation aus dem unveränderten `requirements-ci.txt`, `pytest -W error::DeprecationWarning` **546 passed, 1 skipped**, Release-Bundle bytegleich zum Pin `3ee0d57e…` (lokal 2026-12-05, Linux, 3.14.6). Als vierter `portability`-Job in `ci.yml`. Keine eingefrorene Datei geändert, Manifest und Bundle-Pin des Kandidaten 1.2.0 unverändert. Python 3.15 nicht gemessen (lokal nur Beta verfügbar; `--only-binary` braucht Wheels der gepinnten Versionen).
+- [ ] Python 3.15 in `portability` (Owner-Entscheid über den Pin; gemessen 2026-12-29 am Paketindex): für Linux x86_64, Windows x86_64 und macOS arm64 haben 40 von 41 Pins aus `requirements-ci.txt` ein passendes Wheel mit gelocktem Hash, nur `scipy==1.17.1` hat keines. Kleinste Änderung: `scipy==1.18.1` (erste Version mit 3.15-Wheels, weiterhin auch für 3.12 bis 3.14); ein Probe-Re-Lock ändert in beiden Locks nur diesen Pin. Suite unter 3.15 noch nicht gefahren.
 - [ ] Interop #28/#30, PR #29 (Codex-Draft, Kopf `6de772c`, Stand 2026-12-26): die Befunde vom 2026-12-05 am Kopf `d1efbe0` (rotes DoD, laxer JSON-Leser, liegengebliebenes PASS, `integration/**` ausserhalb jedes Netzes) sind dort laut Verlauf bearbeitet, `main` mit #57 ist eingemischt. Offen bleibt der Entscheid über den Release-Umfang (nächster Punkt). Nach jeder Änderung an 1.3.0 braucht der Branch neues Manifest und neuen Pin: `main` und #29 tragen sonst dieselbe Version mit verschiedenem Inhalt.
 - [ ] Folge für `main`, sobald Entscheidungscode ausserhalb `TOOLS/` einzieht (Owner-Entscheid über den Release-Umfang; ändert eingefrorene Dateien): Struktur-Test der JSON-Grammatik auf jede Nicht-Test-`.py` im Repo ausweiten; Freeze-Coverage um die neue Dateiklasse ergänzen oder den Ordner ausdrücklich als nicht ausgeliefert ausweisen.
 
@@ -189,8 +190,13 @@ Leitfrage: Worüber urteilt eine Regel des Empfängers? Bis 1.6.0 über die Zahl
 - [ ] Ob die Paare echt und vollständig sind, zeigt das Gate nicht (weggelassene oder doppelte Paare). Nächste Stufe: Kennungen je Fall und eine Fallliste des Empfängers. Braucht die Sicht eines echten Erzeugers.
 - [ ] Weitere Metriken (Trefferquote, Log-Loss): Log-Loss ist nicht exakt rechenbar und bei `p = 0` unendlich; erst Vertrag, dann Code.
 
+## Phase 13 — Befunde aus der Prüfung von #62 (1.8.0, 2026-12-29)
+- [x] **Beinahe-Namen:** Eine Regel auf `METRIC.ECE_uniform_10` oder `METRIC.ece` urteilte trotz `--recompute-metrics` über die Angabe des Erzeugers. Solche Namen sind jetzt reserviert, die Regeldatei wird abgelehnt (`SPECS/CALIBRATION_v1.md`, „Reserved names“).
+- [x] **NTFS-Strom am Laufordner:** `RUN:name` galt als Datei neben dem Lauf und damit als Datei des Empfängers. Entschieden wird jetzt an der Datei selbst, nicht an ihrem Ordner.
+- [x] **Neutrale Namen:** `METRIC.score_3` oder `METRIC.valece` erkennt keine Namensliste. `--require-recomputed-rules` lässt nur Regeln auf nachgerechnete Metriken zu, egal wie die anderen heissen (Vorschlag aus der Gegenprüfung vom 2026-12-30).
+
 ## Offen / zu entscheiden
-- **Release 1.3.0 freigeben** (Owner): Tag `v1.3.0` auf `7f13c83`; danach 1.4.0 auf `ebdb976` und 1.5.0 auf dem Merge von Phase 10, 1.6.0 auf dem von Phase 11 und 1.7.0 auf dem von Phase 12. Ohne die früheren Tags geht alles als 1.7.0 hinaus; dafür spricht, dass 1.3.0 und 1.4.0 den in 1.5.0 behobenen Fehler von `--out` enthalten (CWE-59). **Eilt:** Im veröffentlichten `v1.2.0` überschreibt `validate_run` schon ohne `--out` eine fremde Datei, wenn der Erzeuger im Lauf `reports/gate_report.json` als Link anlegt (nachgestellt 2026-12-29). Bis zu einem neuen Release fremde Läufe nicht mit `v1.2.0` prüfen. Von ChatGPT R1–R9 nachgeprüft ist der Stand `cc99af8` (Bundle `bc5b39fa…`); Phase 8 ändert Bundle und Pin. `v1.2.0` ist seit 2026-12-05 getaggt (`39d752b`) und geschlossen.
+- **`v1.7.0` ist getaggt** (2026-12-29, `eb479b8`), das Bundle attestiert und von aussen geprüft (`docs/RELEASE_HARDENING.md` §3b). 1.3.0 bis 1.6.0 wurden nicht einzeln getaggt und sind darin enthalten. Das GitHub-Release zu `v1.7.0` ist seit 2026-12-30 mit genau den geprüften Dateien veröffentlicht. `v1.2.0` überschreibt schon ohne `--out` eine fremde Datei, wenn der Erzeuger im Lauf `reports/gate_report.json` als Link anlegt (CWE-59, nachgestellt 2026-12-29, behoben ab 1.5.0). Fremde Läufe nicht mit `v1.2.0` prüfen.
 - `--require-content-hash` als Default (Owner, Verschärfung): erst wenn die Kernel-Erzeuger `jcs-sha256` schreiben. Bis dahin steht ein nicht prüfbarer Hash im Report und auf stderr.
 - VERSIONING_POLICY von PROPOSED auf ACCEPTED (Owner-Entscheid), inkl. Bump-Regel „Lockerung nie PATCH“.
 - Phase 2 Schema-Versionen (§4): `schema_version` + `tool{name,version}` im Gate-Report (SARIF-Modell) — bricht Konsumenten mit dem alten Schema (`additionalProperties: false`), braucht Migrationsplan (USK-Adapter).

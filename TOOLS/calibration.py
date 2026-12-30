@@ -27,6 +27,8 @@ STRATEGIES = ("uniform", "quantile")
 MAX_BINS = 10 ** 6
 _BINNED_RE = re.compile(r"METRIC\.(?:ece|mce)_(uniform|quantile)_([1-9][0-9]{0,6})\Z")
 _UNBINNED = ("METRIC.brier", "METRIC.brier_mcb", "METRIC.brier_dsc", "METRIC.brier_unc", "METRIC.pairs")
+_RESERVED_WORD_RE = re.compile(r"ece|mce|.*(?:brier|calib|spiegelhalter)")
+_PAIR_COUNT_RE = re.compile(r"(?:number|num|n|count|total|of)*pairs?(?:number|num|n|count|total)*")
 
 
 @dataclass(frozen=True)
@@ -190,6 +192,18 @@ def binning(name: str) -> Optional[Tuple[str, int]]:
 def is_recomputable(name: str) -> bool:
     """True for a metric whose value follows from its name and the pairs."""
     return name in _UNBINNED or binning(name) is not None
+
+
+def is_reserved(name: str) -> bool:
+    """True for a ``METRIC.*`` name that says it is one of these metrics, but is not recomputed (CALIBRATION_v1, "Reserved names")."""
+    if not name.startswith("METRIC.") or is_recomputable(name):
+        return False
+    text = "".join(c for c in name.removeprefix("METRIC.") if c.isascii())  # no table of Unicode decides
+    # Both readings: `testECE` holds a word that starts at a capital, `eCE` does not.
+    words = [word for reading in (text, re.sub(r"([a-z])([A-Z])", r"\1 \2", text))
+             for word in re.findall("[a-z]+", reading.lower())]
+    letters = "".join(re.findall("[a-z]", text.lower()))
+    return any(map(_RESERVED_WORD_RE.match, words)) or _PAIR_COUNT_RE.fullmatch(letters) is not None
 
 
 def recompute(p: Any, y: Any, names: Iterable[str]) -> Dict[str, Fraction]:

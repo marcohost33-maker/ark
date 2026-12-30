@@ -368,6 +368,32 @@ def test_a_rule_file_of_the_run_is_refused(tmp_path):
         assert _cli(tmp_path, run, run / ".." / "run" / path.relative_to(run), "--strict-exit") == (2, None)
 
 
+@pytest.mark.parametrize("name", ["run:own", "run:own:$DATA", "RUN:own"])
+def test_a_stream_of_the_run_directory_is_a_file_of_the_run(tmp_path, name):
+    """NTFS keeps ``run:own`` in the directory ``run``, but its path names a file beside it. Elsewhere it is such a file."""
+    run, rules, registry = _run(tmp_path, {"METRIC.a": 0}), tmp_path / "rules.json", {"type": "ark.baseline_registry.v1", "baselines": []}
+    (tmp_path / "beside").mkdir()
+
+    def store(path, document):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(document, f)
+        except OSError:
+            pytest.skip("the file system has no streams")
+        return path
+
+    store(rules, _rules())
+    # Accept control: a stream of another directory is the caller's.
+    for text, refused in ((name, os.name == "nt"), (name.lower().replace("run", "beside"), False)):
+        path = store(f"{tmp_path}{os.sep}{text}", _rules())
+        assert _cli(tmp_path, run, path, "--strict-exit")[0] == (2 if refused else 0)
+        store(path, registry)
+        assert _cli(tmp_path, run, rules, "--strict-exit", "--baseline-registry", path)[0] == (2 if refused else 0)
+        store(path, {"waivers": [LIMIT]})
+        code, report = _cli(tmp_path, run, rules, "--strict-exit", "--policy", path)
+        assert (code, report["hard_fail"]) == ((2, ["NEG.POLICY.UNREADABLE"]) if refused else (0, []))
+
+
 @pytest.mark.parametrize("way", ["link to the run", "link to its directory", "through a link in the run", "relative link",
                                  "relative link to its directory"])
 def test_a_rule_file_reached_through_the_run_is_refused(tmp_path, way):

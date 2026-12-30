@@ -1,5 +1,5 @@
 # TESTVECTOR_SCHEMA_v1
-Version: 1.7.0
+Version: 1.8.0
 Status: DRAFT
 
 Canonical shape:
