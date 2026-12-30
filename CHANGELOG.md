@@ -12,9 +12,9 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [1.8.0] - unreleased
 
-**Classification (VERSIONING_POLICY section 3): MINOR.** Two tightenings for callers with rules of their own, one new flag. No new NEG ID, no
+**Classification (VERSIONING_POLICY section 3): MINOR.** Two tightenings for callers with rules of their own, one new flag, one refused `--out`. No new NEG ID, no
 schema changed, no verdict-loosening. Without `--contradiction-rules` and the new flag report and exit code of `validate_run` are the same as in
-1.7.0.
+1.7.0, except for an `--out` that names an input of the same call ("Fixed").
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run --recompute-metrics --contradiction-rules`: a rule on a reserved name is a tool error without a report. Reserved is a
@@ -31,6 +31,13 @@ schema changed, no verdict-loosening. Without `--contradiction-rules` and the ne
   `--recompute-metrics` and needs `--contradiction-rules`. The list of reserved names cannot know a calibration number under a neutral name
   (`METRIC.score_3`, `METRIC.valece`); this flag does not look at what a name says. `baseline.METRIC.*` stays allowed.
 - `calibration.is_reserved(name)`.
+
+### Fixed
+- `validate_run --out` on a file that the same call reads (`--policy`, `--baseline-registry`, `--contradiction-rules`, or the default `policy.json` of
+  the run) wrote the report over that file, or removed it as a stale report if it was unusable. Now a usage error (exit 2), the file stays. Also
+  under another name of the same file. In 1.7.0 and before.
+- A refused `--expect-kernel-set` value (such as an unset CI variable) left an older report at the output path, against
+  `SPECS/REPORTING_POLICY_v1.md`. It is removed now. The policy says as well what holds for a command line that cannot be read: nothing is removed.
 
 ## [1.7.0] - 2026-12-29
 

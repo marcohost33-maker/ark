@@ -16,7 +16,10 @@ CLI exit codes (validate_run):
   check that the caller asked for.
 - Whenever no report is written, an older report at the output path is removed where the
   file system allows it, so a stale verdict is never left behind silently. Only a regular file
-  outside the run directory is removed, never a device or the target of a link.
+  outside the run directory is removed, never a device or the target of a link. A command line that cannot be read
+  (unknown option, an option given twice) names no path for certain: nothing is removed, only exit code 2 tells.
+- The report never takes the place of a file that the same call reads (policy, also the default `policy.json` of the run, registry,
+  rules): such an `--out` is a usage error and the file stays as it is.
 - **The run directory is untrusted.** Its producer may have planted anything in it. An output path
   inside it (the default) is therefore replaced in one step: a link, hard link or named pipe under
   the name of the report is not followed or opened. This holds as well if a link of the caller, to the file or to a
