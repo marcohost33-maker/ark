@@ -90,8 +90,9 @@ caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
     (`METRIC.n_pairs`).
 
   Other names go on (`METRIC.recency`, `METRIC.pairs_per_second`), and so does `baseline.METRIC.*`, for which the registry of the caller vouches.
-  A calibration metric under a name that says nothing of it (`METRIC.score_3`), or in look-alike letters outside ASCII, is not recognised:
-  the report marks it `claimed`. A caller who does not want to rely on names uses `--require-recomputed-rules`.
+  A calibration metric that this list misses is not recognised, and the report marks it `claimed`: a name that says nothing of it
+  (`METRIC.score_3`), run together, abbreviated or split up (`METRIC.testece_uniform_2`, `METRIC.expected_cal_error`, `METRIC.E.C.E`), or in
+  look-alike letters outside ASCII. A caller who does not want to rely on names uses `--require-recomputed-rules`.
 - `NEG.RECOMPUTE.NOT_EVALUABLE`: there are no usable pairs (the kernel is missing, unreadable or not as above), or the run claims
   ECE and MCE for more than 16 different pairs of strategy and `B`. `reason` in the gate says which, and `not_verified` lists
   every claimed name. The bins of the caller's rules do not count.

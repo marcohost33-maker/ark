@@ -246,6 +246,19 @@ def test_strict_rules_imply_the_recomputation_and_judge_like_it(tmp_path):
         assert (strict["status"], strict["metrics"]) == (status, [{"name": ECE, "value": 0.15, "origin": "recomputed"}])
 
 
+@pytest.mark.parametrize("also", [{}, {"recompute_metrics": True}], ids=["alone", "with_recompute_metrics"])
+def test_strict_rules_look_at_every_rule_and_hold_beside_the_other_flag(tmp_path, also):
+    run, rules = str(_run(tmp_path, claims={"METRIC.score_3": 0.01})), _rules("METRIC.brier", limit=0.99)
+    assert vr.validate_run(run, contradiction_rules=rules, require_recomputed_rules=True, **also)["status"] == "ACCEPT"  # the control
+    rules["rules"].append({**_rules("METRIC.score_3", limit=0.99)["rules"][0], "rule_id": "R2"})
+    error = None
+    try:
+        vr.validate_run(run, contradiction_rules=rules, require_recomputed_rules=True, **also)
+    except vr.RulesError as exc:
+        error = str(exc)
+    assert error is not None and "R2 refers to" in error and "no registered recomputation" in error
+
+
 def test_strict_rules_accept_a_registered_baseline(tmp_path):
     rules = _rules(ECE, "baseline.METRIC.latency", severity="SOFT_FAIL")
     report = vr.validate_run(str(_run(tmp_path)), contradiction_rules=rules, require_recomputed_rules=True)
