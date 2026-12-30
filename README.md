@@ -48,6 +48,8 @@ python TOOLS/validate_run.py --run RUN --strict-exit --contradiction-rules rules
 # Der Erzeuger legt die Paare in kernel.predictions.json ab und bekommt seine Kennzahlen vom ersten Aufruf:
 python TOOLS/calibration.py --bins 10 --strategy quantile RUN/kernels/kernel.predictions.json
 python TOOLS/validate_run.py --run RUN --strict-exit --recompute-metrics --contradiction-rules rules.json
+# Streng: Regeln auf Metriken, die nicht nachgerechnet werden, sind ein Fehler (schliesst --recompute-metrics ein):
+python TOOLS/validate_run.py --run RUN --strict-exit --require-recomputed-rules --contradiction-rules rules.json
 # Release-Bundle bauen (nur wenn es dem gepinnten Digest entspricht) und als Konsument prüfen:
 python TOOLS/release_bundle.py --out dist
 python TOOLS/release_bundle.py --verify "dist/ARK-Core_v$(cat VERSION)_freeze.tar" --extract ./unpacked

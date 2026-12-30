@@ -432,6 +432,15 @@ def validate_contradiction_rules(rules):
     return rules
 
 
+def _require_recomputed_rules(rules):
+    """Only compare reproducible run inputs. Baseline provenance is checked independently."""
+    for rule in rules["rules"]:
+        for ref in _metric_refs(rule):
+            if ref.startswith("METRIC.") and not calibration.is_recomputable(ref):
+                raise RulesError(f"contradiction rules: {rule['rule_id']} refers to {ref!a}: "
+                                 "no registered recomputation for this run metric")
+
+
 def _refuse_reserved_names(rules):
     """``RulesError`` for a rule that would judge what the run says about its calibration, beside the recomputed values."""
     for rule in rules["rules"]:
@@ -768,7 +777,8 @@ def _run_id(run_dir, _path=os.path):
 
 
 def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel_set=None, baseline_registry=None,
-                 contradiction_rules=None, require_provenance=False, recompute_metrics=False):
+                 contradiction_rules=None, require_provenance=False, recompute_metrics=False, *,
+                 require_recomputed_rules=False):
     """Gate report of a run directory. Raises ``PolicyError`` for an unusable policy.
 
     ``expect_kernel_set`` is the kernel set digest the caller got from outside the run; any other
@@ -787,6 +797,9 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
 
     ``recompute_metrics`` computes the metrics of CALIBRATION_v1 from ``kernel.predictions.json``: rules judge these values,
     and a run without usable pairs, or that claims other values, is a REJECT.
+
+    ``require_recomputed_rules`` implies ``recompute_metrics`` and needs ``contradiction_rules``: ``RulesError`` for a rule on a
+    run metric that is not recomputed, whatever its name says.
     """
     if expect_kernel_set is not None and not kernel_hash.is_digest(expect_kernel_set):
         raise ValueError(f"expect_kernel_set is not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
@@ -794,8 +807,13 @@ def validate_run(run_dir, policy=None, require_content_hash=False, expect_kernel
         validate_baseline_registry(baseline_registry)
     if contradiction_rules is not None:
         validate_contradiction_rules(contradiction_rules)
-        if recompute_metrics:
+        if require_recomputed_rules:
+            _require_recomputed_rules(contradiction_rules)
+            recompute_metrics = True
+        elif recompute_metrics:
             _refuse_reserved_names(contradiction_rules)
+    elif require_recomputed_rules:
+        raise RulesError("strict metric origin requires a rules document")
     policy, policy_source = _resolve_policy(run_dir, policy)
     hard_fail = []
     soft_fail = []
@@ -1270,6 +1288,8 @@ def main(argv=None):
         help="Compute ECE, MCE, Brier score and the number of pairs from kernel.predictions.json of the run. Rules judge "
         "these values; REJECT without usable pairs or if the run claims others (SPECS/CALIBRATION_v1.md).",
     )
+    ap.add_argument("--require-recomputed-rules", action="store_true",
+                    help="Imply --recompute-metrics and require a registered computation for every run metric in every rule.")
     args = ap.parse_args(argv)
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
         # Also an empty value (an unset CI variable): it must not switch the check off.
@@ -1288,7 +1308,8 @@ def main(argv=None):
                                   require_content_hash=args.require_content_hash,
                                   expect_kernel_set=args.expect_kernel_set, baseline_registry=registry,
                                   contradiction_rules=rules, require_provenance=args.require_provenance,
-                                  recompute_metrics=args.recompute_metrics)
+                                  recompute_metrics=args.recompute_metrics,
+                                  require_recomputed_rules=args.require_recomputed_rules)
         except PolicyError as exc:
             complain(f"validate_run: policy error -> REJECT: {exc}")
             report = policy_unreadable_report(args.run, "run" if args.policy is None else "caller")

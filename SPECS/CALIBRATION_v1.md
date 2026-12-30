@@ -76,6 +76,10 @@ caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
 - **Rules judge the recomputed value.** For these names the claim is never used, also not if the pairs cannot be
   used: then the metric is missing (`NEG.CONTRADICTION.UNKNOWN_METRIC` with the severity of the rule). In `metrics` of the
   report their `origin` is `recomputed`. All other names stay `claimed`.
+- **Strict rule sources** (opt in with `--require-recomputed-rules`): require a rules document and imply
+  `--recompute-metrics`. Refuse every referenced run metric without a registered computation before evaluating rules,
+  including nested conditions and branches skipped at runtime. Registered baselines keep their separate checks.
+  This is a restriction on rule inputs only. Unused claims do not acquire the status of computed values.
 - **Reserved names:** a rule on a name that says it is one of these metrics, but is not recomputed (`METRIC.ECE_uniform_10`, `METRIC.ece`),
   would judge the claim again. With the flag such rules are unusable, whatever the run claims: `RulesError`, on the command line
   a tool error without a report. The list is closed. A name `METRIC.*` that is not recomputed is reserved if, with `METRIC.`
@@ -87,7 +91,7 @@ caller; without it the gate `metrics` stays `NOT_EVALUATED` and nothing changes.
 
   Other names go on (`METRIC.recency`, `METRIC.pairs_per_second`), and so does `baseline.METRIC.*`, for which the registry of the caller vouches.
   A calibration metric under a name that says nothing of it (`METRIC.score_3`), or in look-alike letters outside ASCII, is not recognised:
-  the report marks it `claimed`.
+  the report marks it `claimed`. A caller who does not want to rely on names uses `--require-recomputed-rules`.
 - `NEG.RECOMPUTE.NOT_EVALUABLE`: there are no usable pairs (the kernel is missing, unreadable or not as above), or the run claims
   ECE and MCE for more than 16 different pairs of strategy and `B`. `reason` in the gate says which, and `not_verified` lists
   every claimed name. The bins of the caller's rules do not count.

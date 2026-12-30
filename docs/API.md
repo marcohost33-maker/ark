@@ -20,11 +20,12 @@ validate_run(run_dir: str, policy: dict | None = None,
              baseline_registry: dict | None = None,
              contradiction_rules: dict | None = None,
              require_provenance: bool = False,
-             recompute_metrics: bool = False) -> dict    # gate report
+             recompute_metrics: bool = False, *,
+             require_recomputed_rules: bool = False) -> dict    # gate report
 ```
 CLI: `python TOOLS/validate_run.py --run DIR [--out FILE] [--policy FILE] [--strict-exit]
 [--require-content-hash] [--expect-kernel-set DIGEST] [--baseline-registry FILE] [--contradiction-rules FILE]
-[--require-provenance] [--recompute-metrics]`
+[--require-provenance] [--recompute-metrics] [--require-recomputed-rules]`
 (default output `DIR/reports/gate_report.json`, prints the path; with `--out /dev/stdout` prints the report alone). Exit 0 when a
 report was written, whatever its status. Exit 1 when the policy cannot be
 established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
@@ -93,7 +94,9 @@ which kernels to expect passes `--expect-kernel-set` (`SPECS/KERNEL_CONTENT_HASH
 A consumer with limits of its own on the metrics passes `--contradiction-rules`; the values it judges are what the producer
 claims. With `--recompute-metrics` the calibration metrics (`SPECS/CALIBRATION_v1.md`) are computed from the pairs in the
 optional `kernel.predictions.json` instead; a run without usable pairs, or with a claim that differs, is a REJECT. A rule
-on a reserved name such as `METRIC.ece` is refused like an unusable rule file, because it would judge the claim. Such a consumer
+on a reserved name such as `METRIC.ece` is refused like an unusable rule file, because it would judge the claim. A calibration number under a neutral name (`METRIC.score_3`)
+is not recognised by its name; `--require-recomputed-rules` closes that: it implies `--recompute-metrics`, needs a rule file, and refuses every rule
+on a run metric that is not recomputed, whatever it is called. Such a consumer
 also sets a limit on `METRIC.pairs`: few or chosen pairs give any value.
 A consumer that relies on the provenance of a run passes `--require-provenance`: the run is a REJECT unless
 `provenance/prov.json` is usable and names exactly the kernels of the run with their recomputed content hashes. Faults of the graph itself stay

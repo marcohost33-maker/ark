@@ -12,8 +12,9 @@ A version is released when the tag `v<VERSION>` exists and the release workflow 
 
 ## [1.8.0] - unreleased
 
-**Classification (VERSIONING_POLICY section 3): MINOR.** Two tightenings for callers with rules of their own. No new flag, no new NEG ID, no
-schema changed, no verdict-loosening. Without `--contradiction-rules` report and exit code of `validate_run` are the same as in 1.7.0.
+**Classification (VERSIONING_POLICY section 3): MINOR.** Two tightenings for callers with rules of their own, one new flag. No new NEG ID, no
+schema changed, no verdict-loosening. Without `--contradiction-rules` and the new flag report and exit code of `validate_run` are the same as in
+1.7.0.
 
 **Verdict-tightening** (inputs that passed before and fail now):
 - `validate_run --recompute-metrics --contradiction-rules`: a rule on a reserved name is a tool error without a report. Reserved is a
@@ -25,6 +26,10 @@ schema changed, no verdict-loosening. Without `--contradiction-rules` report and
   `RUN:name` is an ordinary file beside the run, as before.
 
 ### Added
+- `validate_run --require-recomputed-rules` (API: keyword `require_recomputed_rules`): every run metric that a rule refers to must be one that
+  the gate recomputes, also in a branch that is not reached; else the rules are unusable (tool error without a report). Implies
+  `--recompute-metrics` and needs `--contradiction-rules`. The list of reserved names cannot know a calibration number under a neutral name
+  (`METRIC.score_3`, `METRIC.valece`); this flag does not look at what a name says. `baseline.METRIC.*` stays allowed.
 - `calibration.is_reserved(name)`.
 
 ## [1.7.0] - 2026-12-29
