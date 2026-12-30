@@ -1196,6 +1196,26 @@ def _write_report(report, run_dir, out):
     return False
 
 
+def _is_an_input(run_dir, out, inputs):
+    """True if a report at ``out`` would cost the caller one of ``inputs``: written over, or removed as a stale report.
+
+    Outside the run the file counts, whatever its name is (hard link, link). Inside it an entry is replaced and a file
+    behind it stays, so only the entry itself counts: a link that the producer planted must not stop the gate.
+    """
+    try:
+        target, inside = _report_path(run_dir, out)
+    except OSError:  # no report can be written or removed there
+        return False
+    for path in inputs:
+        try:
+            if _final_path(path) == _final_path(target) if inside else os.path.samefile(path, target):
+                if not (inside and _is_link(target)):
+                    return True
+        except OSError:  # one of them does not exist
+            pass
+    return False
+
+
 def _discard_stale_report(run_dir, out):
     """Remove a report left at ``out`` by an earlier run, where the FS allows it.
 
@@ -1218,7 +1238,7 @@ def main(argv=None):
     0: a report was written (whatever its status). 1: the policy could not be
     established -- a REJECT report with ``NEG.POLICY.UNREADABLE`` was written --
     the caller's registry or rules are unusable, the report itself could not be written, or the validator failed internally
-    (e.g. a missing schema file; no report is written). 2: argparse usage error.
+    (e.g. a missing schema file; no report is written). 2: usage error, also if ``--out`` is a file that the call reads.
     When no report is written, a stale report at the output path is removed
     where possible; if it cannot be removed either (read-only or locked file on
     Windows) it stays and only the exit code signals the failure.
@@ -1291,11 +1311,15 @@ def main(argv=None):
     ap.add_argument("--require-recomputed-rules", action="store_true",
                     help="Imply --recompute-metrics and require a registered computation for every run metric in every rule.")
     args = ap.parse_args(argv)
+    out = args.out or os.path.join(args.run, "reports", "gate_report.json")
+    inputs = [args.policy or os.path.join(args.run, "policy.json"), args.baseline_registry, args.contradiction_rules]
+    if _is_an_input(args.run, out, [path for path in inputs if path]):
+        ap.error(f"--out: is a file that this call reads: {out}")
     if args.expect_kernel_set is not None and not kernel_hash.is_digest(args.expect_kernel_set):
+        _discard_stale_report(args.run, out)
         # Also an empty value (an unset CI variable): it must not switch the check off.
         ap.error(f"--expect-kernel-set: not a {kernel_hash.SCHEME}:<64 lowercase hex> digest")
     tool_error = EXIT_TOOL_ERROR if args.strict_exit else 1
-    out = args.out or os.path.join(args.run, "reports", "gate_report.json")
     rc = 0
     try:
         try:

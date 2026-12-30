@@ -32,9 +32,10 @@ established (the CLI then writes a REJECT report with `NEG.POLICY.UNREADABLE`
 to the output path, #33), when the baseline registry or the contradiction rules cannot be used (no report), when the report or its
 path on stdout cannot be written, or when the
 validator fails internally (e.g. a schema file is missing; traceback on stderr,
-no report). Exit 2 on a command-line usage error (argparse). A written report
+no report). Exit 2 on a command-line usage error, also if `--out` is the policy, registry or rules file of the same call (it stays as
+it is). A written report
 replaces any older one at that path. When no report is written, the CLI removes
-the older report where possible; if it cannot be removed either (e.g. a read-only
+the older report where possible (not after a command line that it cannot read); if it cannot be removed either (e.g. a read-only
 or locked file on Windows), the old report stays in place and only the exit code
 signals the failure -- callers must check the exit code, not just the file.
 Inside the run directory (the default path) the report replaces whatever is stored under its name and

@@ -1,6 +1,6 @@
 {
   "artifact": "ARK-Core_v1.8.0_freeze",
-  "created_utc": "2026-12-30T08:38:41.959936+00:00",
+  "created_utc": "2026-12-30T10:38:13.452248+00:00",
   "files": [
     {
       "path": ".gitattributes",
@@ -9,8 +9,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "64087ffaaf17b549e5d04707b3f25f6463a863ce7d6c744236b0d0fea10f1147",
-      "bytes": 35464
+      "sha256": "04376218887252309ee52dfa9f8445c3842ded0ef8a86fa2aaa187e7298584a2",
+      "bytes": 36190
     },
     {
       "path": "LICENSE",
@@ -114,8 +114,8 @@
     },
     {
       "path": "SPECS/REPORTING_POLICY_v1.md",
-      "sha256": "8a9fa3bd937a05b38944b00cd9af417a04d8bc1917b97e40da46d22a5ab469dc",
-      "bytes": 7476
+      "sha256": "4230ef5a738ed415f6824b21b092a30ecd0d6ede172642191e164e54c4813b43",
+      "bytes": 7828
     },
     {
       "path": "SPECS/ROOT_FINDING_v1.md",
@@ -554,8 +554,8 @@
     },
     {
       "path": "TOOLS/validate_run.py",
-      "sha256": "ece9a5e3376191e03179a9a4f261830c9898208931ea11ad7b7c5cf03b8960de",
-      "bytes": 65433
+      "sha256": "bd1f23982db0ff226780c488e45f217cda56746419043d478d31fde7d6d73c57",
+      "bytes": 66635
     },
     {
       "path": "TOOLS/version_bump.py",
@@ -574,8 +574,8 @@
     },
     {
       "path": "docs/API.md",
-      "sha256": "ab3f8597364a63d6c223a145fdb086f79a7228d8c0437f4cd0a55c0de9d817ba",
-      "bytes": 28437
+      "sha256": "82a9d07622643c30416160645c4170b018fd9795d88f3788f22f59ddf09bdc77",
+      "bytes": 28565
     },
     {
       "path": "docs/FREEZE_COVERAGE_POLICY.md",
@@ -721,6 +721,11 @@
       "path": "tests/test_kernel_hash.py",
       "sha256": "6613adbba4a05e0003ac4ef5ad3b9533fe0aecc86cf9c6d98bdcfeca5163b52a",
       "bytes": 21815
+    },
+    {
+      "path": "tests/test_out_own_input.py",
+      "sha256": "505d4b060542a4f199e86e9934322ad4d3b72281338262b210a2922fcbbf6bb5",
+      "bytes": 4265
     },
     {
       "path": "tests/test_provenance_order.py",
